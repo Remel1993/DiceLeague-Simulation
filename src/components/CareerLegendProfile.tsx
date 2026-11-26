@@ -2,7 +2,7 @@
 import React, { useEffect } from 'react';
 import { motion } from 'motion/react';
 import { Trophy, Award, TrendingUp, CheckCircle, Flame, ChevronRight, X, Star, Calendar, Shield as ShieldIcon, Sparkles, Target, Trash2, Archive, ShieldAlert } from 'lucide-react';
-import { repBand, REPUTATION_BANDS } from '../lib/career';
+import { repBand, REPUTATION_BANDS, normalizeCareerStats } from '../lib/career';
 
 interface CareerLegendProfileProps {
   career: any;
@@ -64,12 +64,12 @@ export const CareerLegendProfile: React.FC<CareerLegendProfileProps> = ({
     pointsToNext = 0;
   }
 
-  // Estadísticas acumuladas
-  const stats = career.stats || { matches: 0, wins: 0, draws: 0, losses: 0, gf: 0, ga: 0 };
+  // Estadísticas acumuladas (compatibilidad completa entre formatos históricos)
+  const stats = normalizeCareerStats(career.stats);
   const matches = stats.matches || (career.seasonLog?.length || 0);
-  const wins = stats.wins || 0;
-  const draws = stats.draws || 0;
-  const losses = stats.losses || 0;
+  const wins = stats.wins;
+  const draws = stats.draws;
+  const losses = stats.losses;
   const winRate = matches > 0 ? ((wins / matches) * 100).toFixed(1) : '0.0';
 
   // Trofeos

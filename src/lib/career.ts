@@ -11,9 +11,9 @@ export const CAREER_DIV = 2; // Segunda División
 // Duración máxima de un contrato: al terminar hay que renovar o cambiar de aires
 export const CONTRACT_SEASONS = 3;
 
-// Plazas de clasificación a Champions en 1ª División (4 para ligas estándar, 8 para Miscelánea)
+// Plazas de clasificación a Champions en 1ª División (4 por cada una de las 8 ligas = 32 clubes en UCL)
 export const CL_SPOTS = 4;
-export const getClSpots = (compId?: string) => compId === 'L7' ? 8 : 4;
+export const getClSpots = (_compId?: string) => CL_SPOTS;
 
 // Clases de liga (GDD §4)
 export const LEAGUE_CLASS = {
@@ -1827,4 +1827,170 @@ export const getChampionsMatchKey = (season: number = 1, phase: string = 'groups
 export const getEuropaLeagueMatchKey = (season: number = 1, phase: string = 'Dieciseisavos', matchday: number = 0) => {
   return `uel-${season}-${phase}-${matchday}`;
 };
+
+/**
+ * Normaliza estadísticas acumuladas de carrera desde formatos legados (`matches`, `played`, `p/w/d/l`).
+ */
+export const normalizeCareerStats = (rawStats: any = null) => {
+  const s = rawStats && typeof rawStats === 'object' ? rawStats : {};
+  const wins = Number(s.wins ?? s.w ?? 0) || 0;
+  const draws = Number(s.draws ?? s.d ?? 0) || 0;
+  const losses = Number(s.losses ?? s.l ?? 0) || 0;
+  const explicitMatches = Number(s.matches ?? s.played ?? s.p ?? 0) || 0;
+  const matches = Math.max(explicitMatches, wins + draws + losses);
+  return {
+    matches,
+    played: matches,
+    wins,
+    draws,
+    losses,
+    gf: Number(s.gf ?? 0) || 0,
+    ga: Number(s.ga ?? 0) || 0
+  };
+};
+
+/**
+ * Acumula resultados de uno o varios partidos sobre las estadísticas vitalicias del mánager.
+ */
+export const accumulateCareerStats = (
+  prevStats: any,
+  delta: { matches?: number; wins?: number; draws?: number; losses?: number; gf?: number; ga?: number }
+) => {
+  const base = normalizeCareerStats(prevStats);
+  const matches = base.matches + (delta.matches || 0);
+  return {
+    matches,
+    played: matches,
+    wins: base.wins + (delta.wins || 0),
+    draws: base.draws + (delta.draws || 0),
+    losses: base.losses + (delta.losses || 0),
+    gf: base.gf + (delta.gf || 0),
+    ga: base.ga + (delta.ga || 0)
+  };
+};
+
+/**
+ * Procesa una semana de evaluación a ciegas de candidatura activa y caducidad de ofertas en buzón.
+ */
+export const resolveCareerApplicationAndOffers = (
+  careerState: any,
+  {
+    currentTeams = [],
+    currentPosition = null,
+    reputationOverride = null,
+    matchdayLabel = 0,
+    season = 1
+  }: {
+    currentTeams?: any[];
+    currentPosition?: number | null;
+    reputationOverride?: number | null;
+    matchdayLabel?: number;
+    season?: number;
+  } = {}
+) => {
+  let updatedActiveApp = careerState?.activeApplication || null;
+  let updatedAppHistory = Array.isArray(careerState?.applicationHistory) ? [...careerState.applicationHistory] : [];
+  let appResolutionModal: any = null;
+  let newOffer: any = null;
+
+  if (updatedActiveApp && updatedActiveApp.status === 'review') {
+    const remaining = (updatedActiveApp.weeksRemaining ?? 2) - 1;
+    if (remaining <= 0) {
+      const expPos = expectedPosition(currentTeams, careerState?.teamId);
+      const pos = currentPosition || expPos;
+      const currentPerf = readPerformance(pos, expPos);
+      const trophies = careerState?.trophies || {};
+      const hasRecentHistoryBonus = (trophies.leagues || 0) > 0 || (trophies.champions || 0) > 0 || (trophies.uel || 0) > 0 || (trophies.promotions || 0) > 0;
+      const repToEval = reputationOverride !== null && reputationOverride !== undefined
+        ? reputationOverride
+        : (careerState?.reputation || 10);
+
+      const evalRes = evaluateApplication({
+        clubTier: updatedActiveApp.tier || 1,
+        reputation: repToEval,
+        performanceScore: currentPerf?.score || 0,
+        position: pos,
+        expected: expPos,
+        hasRecentHistoryBonus
+      });
+
+      const entryBase = {
+        id: `app-res-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        teamName: updatedActiveApp.teamName,
+        compName: updatedActiveApp.compName,
+        tier: updatedActiveApp.tier,
+        matchday: matchdayLabel,
+        accepted: evalRes.accepted,
+        message: evalRes.message,
+        rejectionType: evalRes.accepted ? null : evalRes.rejectionType
+      };
+
+      if (evalRes.accepted) {
+        newOffer = {
+          id: `${season || 1}-${updatedActiveApp.compId}-${updatedActiveApp.div}-${updatedActiveApp.teamId}`,
+          season: season || 1,
+          compId: updatedActiveApp.compId,
+          compName: updatedActiveApp.compName,
+          div: updatedActiveApp.div,
+          teamId: updatedActiveApp.teamId,
+          teamName: updatedActiveApp.teamName,
+          color1: updatedActiveApp.color1,
+          color2: updatedActiveApp.color2,
+          isFlag: updatedActiveApp.isFlag,
+          tier: updatedActiveApp.tier,
+          standingStatus: updatedActiveApp.standingStatus || 'Media Tabla',
+          requiredObjective: updatedActiveApp.requiredObjective || 'Cumplir los objetivos de la directiva',
+          profile: updatedActiveApp.tier >= 4 ? 'Gigante de Primera' : updatedActiveApp.tier === 3 ? 'Top 6 / Europa' : 'Proyecto Deportivo',
+          seasons: CONTRACT_SEASONS,
+          reason: 'Candidatura formal aceptada por la junta directiva tras 2 semanas de evaluación.',
+          fromApplication: true,
+          weeksRemaining: 2
+        };
+      }
+
+      updatedAppHistory = [entryBase, ...updatedAppHistory].slice(0, 30);
+      appResolutionModal = {
+        accepted: evalRes.accepted,
+        teamName: updatedActiveApp.teamName,
+        compName: updatedActiveApp.compName,
+        tier: updatedActiveApp.tier,
+        color1: updatedActiveApp.color1,
+        color2: updatedActiveApp.color2,
+        isFlag: updatedActiveApp.isFlag,
+        message: evalRes.message,
+        ...(evalRes.accepted ? { offer: newOffer } : { rejectionType: evalRes.rejectionType })
+      };
+      updatedActiveApp = null;
+    } else {
+      updatedActiveApp = {
+        ...updatedActiveApp,
+        weeksRemaining: remaining
+      };
+    }
+  }
+
+  const prunedOffers = (careerState?.offers || [])
+    .filter((o: any) => (typeof o?.weeksRemaining === 'number' ? o.weeksRemaining : 2) > 0)
+    .map((o: any) => {
+      const currentWeeks = typeof o?.weeksRemaining === 'number' ? o.weeksRemaining : 2;
+      const newWeeks = currentWeeks - 1;
+      return {
+        ...o,
+        weeksRemaining: newWeeks,
+        expired: newWeeks <= 0
+      };
+    });
+
+  const finalOffers = newOffer
+    ? [newOffer, ...prunedOffers.filter((o: any) => o.id !== newOffer.id)]
+    : prunedOffers;
+
+  return {
+    activeApplication: updatedActiveApp,
+    applicationHistory: updatedAppHistory,
+    offers: finalOffers,
+    appResolutionModal
+  };
+};
+
 

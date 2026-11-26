@@ -67,7 +67,9 @@ export const CareerHistoryArchiveModal: React.FC<CareerHistoryArchiveModalProps>
 
   if (!isOpen) return null;
 
-  const filteredCareers = pastCareers.filter(c => {
+  const safePastCareers = Array.isArray(pastCareers) ? pastCareers : [];
+
+  const filteredCareers = safePastCareers.filter(c => {
     if (!filterQuery) return true;
     const q = filterQuery.toLowerCase();
     return (
@@ -78,13 +80,13 @@ export const CareerHistoryArchiveModal: React.FC<CareerHistoryArchiveModalProps>
   });
 
   // Estadísticas globales históricas acumuladas
-  const totalCareers = pastCareers.length;
-  const totalLeagues = pastCareers.reduce((acc, c) => acc + (c.trophies?.leagues || 0), 0);
-  const totalChampions = pastCareers.reduce((acc, c) => acc + (c.trophies?.champions || 0), 0);
-  const totalUel = pastCareers.reduce((acc, c) => acc + (c.trophies?.uel || 0), 0);
-  const totalPromotions = pastCareers.reduce((acc, c) => acc + (c.trophies?.promotions || 0), 0);
-  const totalMatches = pastCareers.reduce((acc, c) => acc + (c.stats?.matches || 0), 0);
-  const totalWins = pastCareers.reduce((acc, c) => acc + (c.stats?.wins || 0), 0);
+  const totalCareers = safePastCareers.length;
+  const totalLeagues = safePastCareers.reduce((acc, c) => acc + (c.trophies?.leagues || 0), 0);
+  const totalChampions = safePastCareers.reduce((acc, c) => acc + (c.trophies?.champions || 0), 0);
+  const totalUel = safePastCareers.reduce((acc, c) => acc + (c.trophies?.uel || 0), 0);
+  const totalPromotions = safePastCareers.reduce((acc, c) => acc + (c.trophies?.promotions || 0), 0);
+  const totalMatches = safePastCareers.reduce((acc, c) => acc + (c.stats?.matches || 0), 0);
+  const totalWins = safePastCareers.reduce((acc, c) => acc + (c.stats?.wins || 0), 0);
   const globalWinRate = totalMatches > 0 ? ((totalWins / totalMatches) * 100).toFixed(1) : '0.0';
 
   return (

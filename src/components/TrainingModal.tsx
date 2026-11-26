@@ -30,7 +30,7 @@ export const TrainingModal: React.FC<TrainingModalProps> = ({
   onApplyStats,
   ui
 }) => {
-  const { Shield } = ui;
+  const { Shield } = ui || {};
   const tier = career?.tier || 1;
   const currentPE = career?.pe || 0;
 

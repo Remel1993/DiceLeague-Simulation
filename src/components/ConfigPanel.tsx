@@ -20,7 +20,11 @@ import {
 import { APP_ID, generateLeagueSchedule } from '@/lib/leagueEngine';
 
 export const ConfigPanel = ({ initialComp, compId, onSave, onCancel, onTotalReset }) => {
-  const [draft, setDraft] = useState(() => JSON.parse(JSON.stringify(initialComp)));
+  const [draft, setDraft] = useState(() =>
+    initialComp
+      ? JSON.parse(JSON.stringify(initialComp))
+      : { name: '', type: 'league', teams: [], teams2: [], history: [] }
+  );
   const [editDiv, setEditDiv] = useState(1);
   const [drawModal, setDrawModal] = useState(null);
   const [showResetConfirm, setShowResetConfirm] = useState(false);
@@ -43,9 +47,9 @@ export const ConfigPanel = ({ initialComp, compId, onSave, onCancel, onTotalRese
   const [newCountryRegion, setNewCountryRegion] = useState('EU');
   const [annexToast, setAnnexToast] = useState<string | null>(null);
 
-  const hasStarted = initialComp.type === 'league' 
-    ? (initialComp.matchday > 0 || initialComp.matchday2 > 0 || initialComp.history?.length > 0)
-    : (initialComp.matchday > 0 || initialComp.history?.length > 0);
+  const hasStarted = initialComp?.type === 'league'
+    ? ((initialComp?.matchday || 0) > 0 || (initialComp?.matchday2 || 0) > 0 || (initialComp?.history?.length || 0) > 0)
+    : ((initialComp?.matchday || 0) > 0 || (initialComp?.history?.length || 0) > 0);
 
   const handleSaveAttempt = () => {
     if (isWC || isCL) {

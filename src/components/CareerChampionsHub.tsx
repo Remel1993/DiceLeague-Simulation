@@ -48,7 +48,7 @@ export const CareerChampionsHub: React.FC<CareerChampionsHubProps> = ({
   nextClWeek,
   ui
 }) => {
-  const { Shield } = ui;
+  const { Shield } = ui || {};
   const [subTab, setSubTab] = useState<'match' | 'tactic' | 'groups' | 'bracket' | 'schedule' | 'objective'>('match');
   const [selectedGroupIdx, setSelectedGroupIdx] = useState<number | null>(null);
   const [bracketRoundFilter, setBracketRoundFilter] = useState<'ALL' | string>('ALL');
@@ -78,16 +78,17 @@ export const CareerChampionsHub: React.FC<CareerChampionsHubProps> = ({
     def: career.baseDist?.def || team?.def || 3
   }), [career.baseDist, team]);
 
+  const clEffectiveMatchKey = getChampionsMatchKey(career.season || career.clSeason || clComp?.season || 1, clComp?.phase || 'groups', clComp?.matchday || 0);
   const effectiveTactic = useMemo(() => {
     const tactic = career.tactic ? { ...career.tactic } : { ...baseTactic };
-    if (career.activeInjury) {
+    if (career.activeInjury && (!career.activeInjury.matchKey || career.activeInjury.matchKey === clEffectiveMatchKey)) {
       const attr = career.activeInjury.attr as 'att' | 'opp' | 'def';
       if (attr) {
         tactic[attr] = Math.max(1, (tactic[attr] || 1) - 1);
       }
     }
     return tactic;
-  }, [career.tactic, baseTactic, career.activeInjury]);
+  }, [career.tactic, baseTactic, career.activeInjury, clEffectiveMatchKey]);
 
   const totalTeamStrength = baseTactic.att + baseTactic.opp + baseTactic.def;
   const currentTier = career?.tier || team?.tier || 1;
@@ -126,8 +127,8 @@ export const CareerChampionsHub: React.FC<CareerChampionsHubProps> = ({
         const h = clComp.history[i];
         const m = (h.results || []).find((r: any) => r && (r.hId === userClId || r.aId === userClId));
         if (m) {
-          const ht = clComp.teams.find((t: any) => t.id === m.hId) || { name: 'Local' };
-          const at = clComp.teams.find((t: any) => t.id === m.aId) || { name: 'Visitante' };
+          const ht = (clComp?.teams || []).find((t: any) => t.id === m.hId) || { name: 'Local' };
+          const at = (clComp?.teams || []).find((t: any) => t.id === m.aId) || { name: 'Visitante' };
           const isHome = m.hId === userClId;
           const myScore = isHome ? m.sh : m.sa;
           const rivalScore = isHome ? m.sa : m.sh;
@@ -255,8 +256,8 @@ export const CareerChampionsHub: React.FC<CareerChampionsHubProps> = ({
       const currentRound = schedule[roundIdx] || [];
       const match = currentRound.find((m: any) => String(m.homeId) === String(careerClTeam.id) || String(m.awayId) === String(careerClTeam.id));
       if (match) {
-        const rawHome = clComp.teams.find((t: any) => String(t.id) === String(match.homeId));
-        const rawAway = clComp.teams.find((t: any) => String(t.id) === String(match.awayId));
+        const rawHome = (clComp?.teams || []).find((t: any) => String(t.id) === String(match.homeId));
+        const rawAway = (clComp?.teams || []).find((t: any) => String(t.id) === String(match.awayId));
         const isHome = String(match.homeId) === String(careerClTeam.id);
         const rival = isHome ? rawAway : rawHome;
         return {
@@ -281,8 +282,8 @@ export const CareerChampionsHub: React.FC<CareerChampionsHubProps> = ({
         const isVuelta = matchday % 2 !== 0 && phase !== 'Final';
         const homeId = isVuelta ? match.aId : match.hId;
         const awayId = isVuelta ? match.hId : match.aId;
-        const rawHome = clComp.teams.find((t: any) => String(t.id) === String(homeId));
-        const rawAway = clComp.teams.find((t: any) => String(t.id) === String(awayId));
+        const rawHome = (clComp?.teams || []).find((t: any) => String(t.id) === String(homeId));
+        const rawAway = (clComp?.teams || []).find((t: any) => String(t.id) === String(awayId));
         const isHome = String(homeId) === String(careerClTeam.id);
         const rival = isHome ? rawAway : rawHome;
 
@@ -322,6 +323,10 @@ export const CareerChampionsHub: React.FC<CareerChampionsHubProps> = ({
     const md = clComp?.matchday || 0;
     return getChampionsMatchKey(s, p, md);
   }, [career.season, career.clSeason, clComp?.phase, clComp?.matchday, clComp?.season]);
+
+  const activeClInjury = career.activeInjury && (!career.activeInjury.matchKey || career.activeInjury.matchKey === clMatchKey)
+    ? career.activeInjury
+    : null;
 
   const hasTrainedThisClMatch = useMemo(() => {
     return career.trainedMatchKey === clMatchKey ||
@@ -776,12 +781,12 @@ export const CareerChampionsHub: React.FC<CareerChampionsHubProps> = ({
 
                 {/* Dinámicas de Salud / Inmunidad / Lesiones en Champions */}
                 <div className='space-y-2'>
-                  {career.activeInjury && (
+                  {activeClInjury && (
                     <div className='bg-red-950/50 border border-red-500/40 rounded-2xl p-3 flex items-start gap-2.5 shadow-md'>
                       <span className='text-red-400 font-black text-sm'>⚠️</span>
                       <div className='text-[9px] font-bold text-red-200 leading-snug'>
                         <span className='text-white font-black uppercase block tracking-wider'>
-                          Baja temporal por lesión: -1 {career.activeInjury.label || career.activeInjury.attr?.toUpperCase()}
+                          Baja temporal por lesión: -1 {activeClInjury.label || activeClInjury.attr?.toUpperCase()}
                         </span>
                         Afecta exclusivamente a este partido europeo. Alta médica automática tras el encuentro.
                       </div>
@@ -1307,8 +1312,8 @@ export const CareerChampionsHub: React.FC<CareerChampionsHubProps> = ({
 
                     <div className='grid grid-cols-1 gap-2'>
                       {(Array.isArray(safeBracket[p]) ? safeBracket[p] : [safeBracket[p]]).filter(Boolean).map((m: any, mi: number) => {
-                        const h = clComp.teams.find((t: any) => t.id === m.hId);
-                        const a = clComp.teams.find((t: any) => t.id === m.aId);
+                        const h = (clComp?.teams || []).find((t: any) => t.id === m.hId);
+                        const a = (clComp?.teams || []).find((t: any) => t.id === m.aId);
                         const isMyMatch = Boolean(careerClTeam?.id && (String(m.hId) === String(careerClTeam.id) || String(m.aId) === String(careerClTeam.id)));
 
                         let winner = null;
@@ -1584,9 +1589,9 @@ export const CareerChampionsHub: React.FC<CareerChampionsHubProps> = ({
                     </div>
 
                     <div className='grid grid-cols-1 md:grid-cols-2 gap-2'>
-                      {h.results?.map((r: any, ri: number) => {
-                        const rawHome = clComp.teams.find((t: any) => t.id === r.hId);
-                        const rawAway = clComp.teams.find((t: any) => t.id === r.aId);
+                      {(Array.isArray(h?.results) ? h.results : []).map((r: any, ri: number) => {
+                        const rawHome = (clComp?.teams || []).find((t: any) => t.id === r.hId);
+                        const rawAway = (clComp?.teams || []).find((t: any) => t.id === r.aId);
                         const isHomeMe = Boolean(careerClTeam?.id && String(r.hId) === String(careerClTeam.id));
                         const isAwayMe = Boolean(careerClTeam?.id && String(r.aId) === String(careerClTeam.id));
                         const isMe = isHomeMe || isAwayMe;

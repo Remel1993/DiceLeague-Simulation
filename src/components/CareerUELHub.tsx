@@ -62,7 +62,7 @@ export const CareerUELHub: React.FC<CareerUELHubProps> = ({
   nextUelWeek,
   ui
 }) => {
-  const { Shield } = ui;
+  const { Shield } = ui || {};
   const [subTab, setSubTab] = useState<'match' | 'tactic' | 'bracket' | 'schedule' | 'teams' | 'objective'>('match');
   const [bracketRoundFilter, setBracketRoundFilter] = useState<'ALL' | string>('ALL');
 
@@ -112,16 +112,17 @@ export const CareerUELHub: React.FC<CareerUELHubProps> = ({
     def: career?.baseDist?.def || team?.def || 3
   }), [career?.baseDist, team]);
 
+  const uelEffectiveMatchKey = getEuropaLeagueMatchKey(career?.uelSeason || uelComp?.season || career?.season || 1, uelComp?.phase || 'Dieciseisavos', uelComp?.matchday || 0);
   const effectiveTactic = useMemo(() => {
     const tactic = career?.tactic ? { ...career.tactic } : { ...baseTactic };
-    if (career?.activeInjury) {
+    if (career?.activeInjury && (!career.activeInjury.matchKey || career.activeInjury.matchKey === uelEffectiveMatchKey)) {
       const attr = career.activeInjury.attr as 'att' | 'opp' | 'def';
       if (attr) {
         tactic[attr] = Math.max(1, (tactic[attr] || 1) - 1);
       }
     }
     return tactic;
-  }, [career?.tactic, baseTactic, career?.activeInjury]);
+  }, [career?.tactic, baseTactic, career?.activeInjury, uelEffectiveMatchKey]);
 
   const totalTeamStrength = baseTactic.att + baseTactic.opp + baseTactic.def;
   const currentTier = career?.tier || team?.tier || 1;
@@ -134,6 +135,10 @@ export const CareerUELHub: React.FC<CareerUELHubProps> = ({
     const md = uelComp?.matchday || 0;
     return getEuropaLeagueMatchKey(s, p, md);
   }, [career?.season, career?.uelSeason, uelComp?.phase, uelComp?.matchday, uelComp?.season]);
+
+  const activeUelInjury = career?.activeInjury && (!career.activeInjury.matchKey || career.activeInjury.matchKey === uelMatchKey)
+    ? career.activeInjury
+    : null;
 
   const hasTrainedThisUelMatch = useMemo(() => {
     return career?.trainedMatchKey === uelMatchKey ||
@@ -156,8 +161,8 @@ export const CareerUELHub: React.FC<CareerUELHubProps> = ({
         const h = uelComp.history[i];
         const m = (h.results || []).find((r: any) => r && (r.hId === userUelId || r.aId === userUelId));
         if (m) {
-          const ht = safeUelComp.teams.find((t: any) => t.id === m.hId) || { name: 'Local' };
-          const at = safeUelComp.teams.find((t: any) => t.id === m.aId) || { name: 'Visitante' };
+          const ht = (safeUelComp?.teams || []).find((t: any) => t.id === m.hId) || { name: 'Local' };
+          const at = (safeUelComp?.teams || []).find((t: any) => t.id === m.aId) || { name: 'Visitante' };
           const isHome = m.hId === userUelId;
           const myScore = isHome ? m.sh : m.sa;
           const rivalScore = isHome ? m.sa : m.sh;
@@ -264,15 +269,15 @@ export const CareerUELHub: React.FC<CareerUELHubProps> = ({
         color2: '#f59e0b'
       };
 
-      const homeTeam = safeUelComp.teams.find((t: any) => t && String(t.id) === String(homeId)) || (isHome ? careerUelTeam : fallbackRival);
-      const awayTeam = safeUelComp.teams.find((t: any) => t && String(t.id) === String(awayId)) || (!isHome ? careerUelTeam : fallbackRival);
+      const homeTeam = (safeUelComp?.teams || []).find((t: any) => t && String(t.id) === String(homeId)) || (isHome ? careerUelTeam : fallbackRival);
+      const awayTeam = (safeUelComp?.teams || []).find((t: any) => t && String(t.id) === String(awayId)) || (!isHome ? careerUelTeam : fallbackRival);
       const rival = isHome ? awayTeam : homeTeam;
 
       let aggregate = null;
       if (isVuelta && match.sh !== null && match.sa !== null) {
         aggregate = {
-          idaHomeName: safeUelComp.teams.find((t: any) => t.id === match.hId)?.name,
-          idaAwayName: safeUelComp.teams.find((t: any) => t.id === match.aId)?.name,
+          idaHomeName: (safeUelComp?.teams || []).find((t: any) => t.id === match.hId)?.name,
+          idaAwayName: (safeUelComp?.teams || []).find((t: any) => t.id === match.aId)?.name,
           sh: match.sh,
           sa: match.sa,
           myIdaScore: isHome ? match.sa : match.sh,
@@ -1098,9 +1103,9 @@ export const CareerUELHub: React.FC<CareerUELHubProps> = ({
                     {hist.day}
                   </span>
                   <div className='space-y-1.5'>
-                    {(hist.results || []).map((r: any, rIdx: number) => {
-                      const h = safeUelComp.teams.find((t: any) => t.id === r.hId) || { name: 'Local' };
-                      const a = safeUelComp.teams.find((t: any) => t.id === r.aId) || { name: 'Visitante' };
+                    {(Array.isArray(hist?.results) ? hist.results : []).map((r: any, rIdx: number) => {
+                      const h = (safeUelComp?.teams || []).find((t: any) => t.id === r.hId) || { name: 'Local' };
+                      const a = (safeUelComp?.teams || []).find((t: any) => t.id === r.aId) || { name: 'Visitante' };
                       const isUser = Boolean(careerUelTeam?.id && (String(r.hId) === String(careerUelTeam.id) || String(r.aId) === String(careerUelTeam.id)));
                       return (
                         <div

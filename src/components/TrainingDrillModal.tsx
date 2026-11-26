@@ -40,7 +40,7 @@ export const TrainingDrillModal: React.FC<TrainingDrillModalProps> = ({
   onApplyDrillResult,
   ui
 }) => {
-  const { DieIcon } = ui;
+  const { DieIcon } = ui || {};
   const [rolling, setRolling] = useState(false);
   const [diceValue, setDiceValue] = useState<number | null>(null);
   const [drillOutcome, setDrillOutcome] = useState<any | null>(null);

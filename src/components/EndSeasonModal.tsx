@@ -1,7 +1,7 @@
 // End Season Modal
 import React, { useEffect } from 'react';
 import { motion } from 'motion/react';
-import { Trophy, CheckCircle2, XCircle, Inbox, FileText, ArrowRight, Shield as ShieldIcon, RotateCcw, X, ChevronLeft } from 'lucide-react';
+import { Trophy, CheckCircle2, XCircle, Inbox, FileText, ArrowRight, Shield as ShieldIcon, RotateCcw, X, ChevronLeft, Flame } from 'lucide-react';
 
 interface EndSeasonModalProps {
   isOpen: boolean;
@@ -9,9 +9,12 @@ interface EndSeasonModalProps {
   onGoToInbox: () => void;
   onOpenReview: () => void;
   onOpenChampions?: () => void;
+  onOpenUel?: () => void;
   onNewSeason?: () => void;
   isClQualified?: boolean;
   championsFinished?: boolean;
+  isUelQualified?: boolean;
+  uelFinished?: boolean;
   allLeaguesFinished?: boolean;
   team: any;
   position: number;
@@ -31,9 +34,12 @@ export const EndSeasonModal: React.FC<EndSeasonModalProps> = ({
   onGoToInbox,
   onOpenReview,
   onOpenChampions,
+  onOpenUel,
   onNewSeason,
   isClQualified = false,
   championsFinished,
+  isUelQualified = false,
+  uelFinished = false,
   allLeaguesFinished,
   team,
   position,
@@ -157,6 +163,8 @@ export const EndSeasonModal: React.FC<EndSeasonModalProps> = ({
           <p className="text-[11px] font-bold text-slate-100 leading-snug">
             {isClQualified && !championsFinished
               ? 'Disputa tus eliminatorias de Champions League, revisa tu Buzón de ofertas o inicia la siguiente temporada.'
+              : isUelQualified && !uelFinished
+              ? 'Disputa tus eliminatorias de UEFA Europa League, revisa tu Buzón de ofertas o inicia la siguiente temporada.'
               : 'Revisa tu Buzón de ofertas y firma tu nuevo contrato, revisa tu balance o inicia la siguiente temporada.'}
           </p>
         </div>
@@ -174,6 +182,20 @@ export const EndSeasonModal: React.FC<EndSeasonModalProps> = ({
             >
               <Trophy size={16} className="text-amber-300" />
               Jugar Champions League <ArrowRight size={14} />
+            </button>
+          )}
+
+          {/* Botón directo para ir y jugar la Europa League (solo si el club sigue vivo y aún está en juego) */}
+          {onOpenUel && isUelQualified && !uelFinished && !(isClQualified && !championsFinished) && (
+            <button
+              onClick={() => {
+                onClose();
+                onOpenUel();
+              }}
+              className="w-full bg-amber-600 hover:bg-amber-500 text-white py-3.5 rounded-2xl text-[10px] font-black uppercase italic tracking-widest active:scale-95 transition-all flex items-center justify-center gap-2 border border-amber-400/40 shadow-md"
+            >
+              <Flame size={16} className="text-yellow-200" />
+              Jugar Europa League <ArrowRight size={14} />
             </button>
           )}
 

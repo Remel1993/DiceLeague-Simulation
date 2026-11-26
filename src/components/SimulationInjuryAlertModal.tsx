@@ -12,6 +12,8 @@ export interface SimulationInjuryAlertModalProps {
   affectedAttr: 'att' | 'opp' | 'def';
   attrLabel: string;
   die?: number;
+  physioCost?: number;
+  categoryLabel?: string;
   career: any;
   team: any;
   onSelectOption: (option: 'accept_injury' | 'physio_elite') => void;

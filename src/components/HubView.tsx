@@ -331,7 +331,7 @@ export const HubView = ({
                     ? 'bg-blue-950/40 border-blue-500/30 text-blue-200'
                     : fix.competicion === 'EUROPA_LEAGUE'
                     ? 'bg-amber-950/40 border-amber-500/30 text-amber-200'
-                    : fix.competicion === 'SELECCIONES'
+                    : (fix.competicion === 'MUNDIAL' || (fix.competicion as string) === 'SELECCIONES')
                     ? 'bg-cyan-950/40 border-cyan-500/30 text-cyan-200'
                     : 'bg-emerald-950/40 border-emerald-500/30 text-emerald-200'
                 }`}
@@ -343,7 +343,7 @@ export const HubView = ({
                         ? 'Champions'
                         : fix.competicion === 'EUROPA_LEAGUE'
                         ? 'Europa'
-                        : fix.competicion === 'SELECCIONES'
+                        : (fix.competicion === 'MUNDIAL' || (fix.competicion as string) === 'SELECCIONES')
                         ? 'FIFA'
                         : 'Liga'}
                     </span>

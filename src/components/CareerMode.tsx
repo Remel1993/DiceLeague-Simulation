@@ -376,7 +376,8 @@ export const CareerView = ({
   onDismissSimulationFeedback, allComps, schedule, clComp, onPlayChampionsMatch,
   onSimulateChampionsMatch, onSimulateAllChampions, onDrawChampions, onPerformKnockoutDraw,
   onDeleteCareer, onArchiveAndResetCareer, onSetupVillarrealScenario,
-  pastCareers = [], onDeletePastCareer, tab: externalTab, onTabChange: onExternalTabChange, ui
+  pastCareers = [], onDeletePastCareer, tab: externalTab, onTabChange: onExternalTabChange,
+  currentMatchKey = '', ui
 }) => {
   const { Shield, FormBadges, DieIcon } = ui;
   const [internalTab, setInternalTab] = useState('main');
@@ -408,7 +409,11 @@ export const CareerView = ({
     def: Math.max(career.baseDist?.def || 1, team?.def || 1)
   }), [career.baseDist, team?.att, team?.opp, team?.def]);
   const currentMatchday = career.div === 2 ? (comp?.matchday2 || 0) : (comp?.matchday || 0);
-  const activeInjury = career.activeInjury && (career.activeInjury.matchday === currentMatchday || career.activeInjury.matchKey) ? career.activeInjury : null;
+  const activeInjury = career.activeInjury && (
+    (currentMatchKey && career.activeInjury.matchKey)
+      ? career.activeInjury.matchKey === currentMatchKey
+      : career.activeInjury.matchday === currentMatchday
+  ) ? career.activeInjury : null;
   const effectiveBase = activeInjury ? { ...base, [activeInjury.attr]: Math.max(1, (base[activeInjury.attr] || 1) - 1) } : base;
   const totalTeamStrength = (base?.att || 0) + (base?.opp || 0) + (base?.def || 0);
 
@@ -482,16 +487,20 @@ export const CareerView = ({
                 : null;
   const season = seasonState?.season || 1;
   const seasonsLeft = Math.max(0, (career.contractStart || season) + (career.contractSeasons || CONTRACT_SEASONS) - season);
-  const hasTrainedThisMatchday = career.trainedMatchday === currentMatchday;
+  const hasTrainedThisMatchday = (career.trainedMatchKey && currentMatchKey)
+    ? career.trainedMatchKey === currentMatchKey
+    : career.trainedMatchday === currentMatchday;
 
   const totalRoundsCount = Math.max(0, ((standings?.length || 20) - 1) * 2);
 
-  // Cálculo del estado del calendario de temporada estilo FIFA/PES (adaptado dinámicamente a la liga: 34, 38 o 42 jornadas)
+  // Cálculo del estado del calendario de 42 semanas sincronizado (Semanas 1-2 Mercado Verano, 3-40 Ligas J1-J38, 21-24 Mercado Invierno)
   const currentWeekInfo = useMemo(() => {
     return calculateCurrentSeasonWeek(currentMatchday, career.completedOfficeWeeks || [], totalRoundsCount);
   }, [currentMatchday, career.completedOfficeWeeks, totalRoundsCount]);
 
   const careerCurrentWeek = seasonState?.currentWeek || currentWeekInfo?.week || 1;
+  const isBlockingOfficeWeek = careerCurrentWeek <= 2 && !(career.completedOfficeWeeks || []).includes(careerCurrentWeek);
+  const isMarketOpen = careerCurrentWeek <= 2 || (careerCurrentWeek >= 21 && careerCurrentWeek <= 24);
   const isClDrawWeek = isChampionsDrawWeek(careerCurrentWeek);
   const isClMatchWeek = isChampionsMatchWeek(careerCurrentWeek);
   const isChampionsDate = isClDrawWeek || isClMatchWeek || allLeaguesFinished || championsFinished || clComp?.phase === 'Terminado' || clComp?.showWinner;
@@ -562,7 +571,7 @@ export const CareerView = ({
 
   const expLeagueMd = getLeagueMatchdayForWeek(careerCurrentWeek);
   const careerLeagueMd = (career.div === 2 ? comp?.matchday2 : comp?.matchday) || 0;
-  const isLeaguePending = careerCurrentWeek < 40 && hasLeagueThisWeek && !divisionFinished && Boolean(nextFixture) && !currentWeekInfo.isOfficeWeek && (careerLeagueMd < (expLeagueMd ?? (careerLeagueMd + 1)));
+  const isLeaguePending = careerCurrentWeek <= 40 && hasLeagueThisWeek && !divisionFinished && Boolean(nextFixture) && !isBlockingOfficeWeek && (careerLeagueMd < (expLeagueMd ?? (careerLeagueMd + 1)));
 
   const totalPendingMatchesThisWeek = (isClPending ? 1 : 0) + (isUelPending ? 1 : 0) + (isLeaguePending ? 1 : 0);
 
@@ -577,10 +586,9 @@ export const CareerView = ({
     const w = l.filter((x: any) => x.result === 'W').length;
     const d = l.filter((x: any) => x.result === 'D').length;
     const loss = l.filter((x: any) => x.result === 'L').length;
-    const totalPlayed = l.length;
-    const pending = Math.max(0, totalRoundsCount - totalPlayed);
     const clMatches = l.filter((x: any) => x.isChampions).length;
-    const leagueMatches = l.filter((x: any) => !x.isChampions).length;
+    const leagueMatches = l.filter((x: any) => !x.isChampions && !x.isEuropaLeague && !x.isUel).length;
+    const pending = Math.max(0, totalRoundsCount - leagueMatches);
     return { wins: w, draws: d, losses: loss, pending, clMatches, leagueMatches };
   }, [career.seasonLog, totalRoundsCount]);
 
@@ -772,7 +780,7 @@ export const CareerView = ({
     (career.seasonLog || []).forEach((l: any) => {
       if (l.isChampions) {
         clLogList.push(l);
-      } else {
+      } else if (!l.isEuropaLeague && !l.isUel) {
         logMap.set(l.matchday, l);
       }
     });
@@ -872,16 +880,17 @@ export const CareerView = ({
           }
         }
         if (!clEliminatedPhase && clComp.bracket) {
+          const toBracketArr = (val: any) => Array.isArray(val) ? val : (val ? [val] : []);
           if (clComp.phase === 'Cuartos' || clComp.phase === 'Semis' || clComp.phase === 'Final' || clComp.phase === 'Terminado') {
-            const inCuartos = (clComp.bracket.Cuartos || []).some((m: any) => m && (m.hId === careerClTeam.id || m.aId === careerClTeam.id));
+            const inCuartos = toBracketArr(clComp.bracket.Cuartos).some((m: any) => m && (m.hId === careerClTeam.id || m.aId === careerClTeam.id));
             if (!inCuartos) clEliminatedPhase = 'Octavos de Final';
           }
           if (!clEliminatedPhase && (clComp.phase === 'Semis' || clComp.phase === 'Final' || clComp.phase === 'Terminado')) {
-            const inSemis = (clComp.bracket.Semis || []).some((m: any) => m && (m.hId === careerClTeam.id || m.aId === careerClTeam.id));
+            const inSemis = toBracketArr(clComp.bracket.Semis).some((m: any) => m && (m.hId === careerClTeam.id || m.aId === careerClTeam.id));
             if (!inSemis) clEliminatedPhase = 'Cuartos de Final';
           }
           if (!clEliminatedPhase && (clComp.phase === 'Final' || clComp.phase === 'Terminado')) {
-            const inFinal = (clComp.bracket.Final || []).some((m: any) => m && (m.hId === careerClTeam.id || m.aId === careerClTeam.id));
+            const inFinal = toBracketArr(clComp.bracket.Final).some((m: any) => m && (m.hId === careerClTeam.id || m.aId === careerClTeam.id));
             if (!inFinal) clEliminatedPhase = 'Semifinales';
           }
         }
@@ -1080,7 +1089,10 @@ export const CareerView = ({
     }
   }, [divisionFinished, hasPendingEuropeanMatches, reviewDone, contractSigned]);
 
-  const draws = useMemo(() => log.filter(l => l.result === 'D').length, [log]);
+  const leagueOnlyLog = useMemo(() => log.filter((l: any) => !l.isChampions && !l.isEuropaLeague && !l.isUel), [log]);
+  const leagueWins = team?.w ?? leagueOnlyLog.filter(l => l.result === 'W').length;
+  const leagueDraws = team?.d ?? leagueOnlyLog.filter(l => l.result === 'D').length;
+  const leaguePlayed = team?.p ?? leagueOnlyLog.length;
 
   const isDroppedToUel = Boolean(
     cl?.eliminated &&
@@ -1093,13 +1105,14 @@ export const CareerView = ({
     div: career.div,
     position,
     expected,
-    wins,
-    draws,
-    played: log.length,
+    wins: leagueWins,
+    draws: leagueDraws,
+    played: leaguePlayed,
     totalRounds: Math.max(0, ((standings?.length || 20) - 1) * 2),
     reputation: career.reputation,
     pe: career.pe,
     total: standings?.length,
+    career,
     clQualified: !!cl,
     clPhase: cl?.phase,
     clChampion: !!cl?.champion,
@@ -1109,7 +1122,7 @@ export const CareerView = ({
     uelChampion: !!uelInfo?.champion,
     uelEliminated: !!uelInfo?.eliminated,
     droppedToUel: isDroppedToUel
-  }), [tier, career.div, position, expected, wins, draws, log.length, standings?.length, career.reputation, career.pe, cl, uelInfo, isDroppedToUel]);
+  }), [tier, career, position, expected, leagueWins, leagueDraws, leaguePlayed, standings?.length, cl, uelInfo, isDroppedToUel]);
 
   const coreObjectives = objectives.filter(o => !o.extra);
   const coreMet = coreObjectives.filter(o => o.done || o.status === 'completed').length;
@@ -1740,7 +1753,7 @@ export const CareerView = ({
                     )}
 
                     {/* Botón para iniciar nueva temporada global cuando todas las competiciones activas han concluido */}
-                    {onNewSeason && (careerCurrentWeek >= 40 || divisionFinished) && (!isClActiveForMe && !isUelActiveForMe) && (
+                    {onNewSeason && (careerCurrentWeek > 40 || divisionFinished) && (!isClActiveForMe && !isUelActiveForMe) && (
                       <button
                         onClick={onNewSeason}
                         className='w-full bg-amber-500 hover:bg-amber-400 text-slate-950 py-3.5 rounded-2xl text-[10px] font-black uppercase italic tracking-widest shadow-md active:scale-95 transition-all flex items-center justify-center gap-2 border border-amber-300/60'
@@ -1767,31 +1780,37 @@ export const CareerView = ({
                   </div>
                 </Panel>
 
-              ) : currentWeekInfo.isOfficeWeek ? (
-                /* HUB DE SEMANA DE OFICINA (SIN PARTIDO: MERCADO O PARÓN INTERNACIONAL) */
+              ) : isBlockingOfficeWeek ? (
+                /* HUB DE SEMANA DE OFICINA (PRETEMPORADA / APERTURA DE MERCADO DE VERANO) */
                 <Panel className='p-5 space-y-4 border-indigo-500/30 bg-gradient-to-br from-slate-900 via-slate-900/90 to-indigo-950/30'>
                   <div className='flex items-center justify-between'>
                     <div>
                       <span className='text-[9px] font-black uppercase px-2.5 py-1 rounded-full bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 inline-block'>
-                        Semana {currentWeekInfo.week} de {currentWeekInfo.totalWeeks || (totalRoundsCount + 5)} · Semana de Oficina
+                        Semana {careerCurrentWeek} de 42 · Pretemporada
                       </span>
                       <h3 className='text-base font-black uppercase italic text-white mt-1.5'>
-                        {currentWeekInfo.officeInfo.title}
+                        {careerCurrentWeek === 2
+                          ? 'Sorteo UEFA y Cierre de Mercado'
+                          : (currentWeekInfo?.officeInfo?.title || 'Apertura de Mercado de Verano')}
                       </h3>
                       <p className='text-[10px] font-bold text-indigo-200/90 mt-0.5'>
-                        {currentWeekInfo.officeInfo.subtitle}
+                        {careerCurrentWeek === 2
+                          ? 'Definición de grupos europeos y recta final de fichajes'
+                          : (currentWeekInfo?.officeInfo?.subtitle || 'Planificación de Temporada y Mercado Laboral')}
                       </p>
                     </div>
                     <div className='w-12 h-12 rounded-2xl bg-indigo-500/20 text-indigo-400 flex items-center justify-center shrink-0 border border-indigo-500/30 shadow-lg'>
-                      {currentWeekInfo.isMarketOpen ? <Briefcase size={22} /> : <Calendar size={22} />}
+                      {isMarketOpen ? <Briefcase size={22} /> : <Calendar size={22} />}
                     </div>
                   </div>
 
                   <div className='bg-black/40 rounded-2xl p-3.5 border border-white/5 space-y-2'>
                     <p className='text-[10px] font-bold text-slate-200 leading-relaxed'>
-                      {currentWeekInfo.officeInfo.desc}
+                      {careerCurrentWeek === 2
+                        ? 'Esta semana se celebran los sorteos continentales y concluye la ventana de verano antes del debut liguero en la Semana 3.'
+                        : (currentWeekInfo?.officeInfo?.desc || 'Ventana oficial de fichajes y contratación de directores técnicos antes del arranque de la liga.')}
                     </p>
-                    {currentWeekInfo.isMarketOpen ? (
+                    {isMarketOpen ? (
                       <div className='flex items-center gap-2 text-[8px] font-black uppercase text-emerald-400 pt-1 border-t border-white/5'>
                         <span className='w-2 h-2 rounded-full bg-emerald-400' />
                         Mercado Laboral Abierto: puedes postularte a vacantes en la pestaña "Empleo"
@@ -1825,15 +1844,15 @@ export const CareerView = ({
                     <button
                       onClick={() => setTab('jobs')}
                       className={`p-3 rounded-2xl border text-center active:scale-95 transition-all ${
-                        currentWeekInfo.isMarketOpen
+                        isMarketOpen
                           ? 'bg-sky-500/20 hover:bg-sky-500/30 border-sky-500/40 text-sky-300'
                           : 'bg-black/30 hover:bg-black/50 border-white/10 text-slate-300'
                       }`}
                     >
-                      <Briefcase size={16} className={`mx-auto mb-1 ${currentWeekInfo.isMarketOpen ? 'text-sky-400' : 'text-slate-400'}`} />
+                      <Briefcase size={16} className={`mx-auto mb-1 ${isMarketOpen ? 'text-sky-400' : 'text-slate-400'}`} />
                       <p className='text-[8px] font-black uppercase text-white'>Bolsa Empleo</p>
-                      <p className={`text-[7px] font-bold mt-0.5 ${currentWeekInfo.isMarketOpen ? 'text-sky-300 font-black' : 'text-slate-400'}`}>
-                        {currentWeekInfo.isMarketOpen ? '¡Abierto!' : 'Cerrado'}
+                      <p className={`text-[7px] font-bold mt-0.5 ${isMarketOpen ? 'text-sky-300 font-black' : 'text-slate-400'}`}>
+                        {isMarketOpen ? '¡Abierto!' : 'Cerrado'}
                       </p>
                     </button>
                   </div>
@@ -1842,12 +1861,12 @@ export const CareerView = ({
                   <button
                     onClick={() => {
                       if (onAdvanceOfficeWeek) {
-                        onAdvanceOfficeWeek(currentWeekInfo.week);
+                        onAdvanceOfficeWeek(careerCurrentWeek);
                       }
                     }}
                     className='w-full bg-gradient-to-r from-indigo-500 via-purple-600 to-blue-600 hover:from-indigo-400 hover:to-blue-500 text-white py-4 rounded-2xl text-[10px] font-black uppercase italic tracking-widest active:scale-95 transition-all shadow-xl flex items-center justify-center gap-2'
                   >
-                    <FastForward size={15} /> Completar y Avanzar Semana {currentWeekInfo.week}
+                    <FastForward size={15} /> Completar y Avanzar Semana {careerCurrentWeek}
                   </button>
                 </Panel>
 
@@ -1983,7 +2002,7 @@ export const CareerView = ({
                           Próximo partido · Jornada {(career.div === 2 ? (comp?.matchday2 || 0) : (comp?.matchday || 0)) + 1} de {totalRoundsCount}
                         </p>
                         <span className='text-[8px] font-black uppercase px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 border border-white/10'>
-                          Semana {currentWeekInfo.week} de {currentWeekInfo.totalWeeks || (totalRoundsCount + 5)}
+                          Semana {careerCurrentWeek} de 42
                         </span>
                       </div>
 
@@ -2691,7 +2710,7 @@ export const CareerView = ({
                   <p className='text-[9px] font-bold text-slate-400 mt-0.5'>
                     {hasTrainedThisMatchday
                       ? 'Sesión de entrenamiento de la jornada completada.'
-                      : 'Lanza 1D6: Dado 1 (+7 PE), Dado 2 (+5 PE), 3-5 (Neutro), 6 (Lesión + Inmunidad 3 sem.).'}
+                      : 'Lanza 1D6: Dado 1 (+2 PE), Dado 2 (+1 PE), 3-5 (Neutro), 6 (Lesión + Inmunidad 3 sem.).'}
                   </p>
                 </div>
                 <button
@@ -3149,14 +3168,14 @@ export const CareerView = ({
                   <div>
                     <div className='flex items-center gap-1.5'>
                       <p className='text-[9px] font-black uppercase tracking-widest text-sky-400'>Ofertas y Banquillos</p>
-                      {currentWeekInfo.isMarketOpen ? (
+                      {isMarketOpen ? (
                         <span className='text-[8px] font-black uppercase px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 flex items-center gap-1'>
                           <span className='w-1.5 h-1.5 rounded-full bg-emerald-400' />
-                          Mercado Abierto (Semana {currentWeekInfo.week})
+                          Mercado Abierto (Semana {careerCurrentWeek})
                         </span>
                       ) : (
                         <span className='text-[8px] font-black uppercase px-2 py-0.5 rounded-full bg-slate-800 text-slate-400 border border-white/10 flex items-center gap-1'>
-                          <Lock size={10} /> Mercado Cerrado (Semana {currentWeekInfo.week})
+                          <Lock size={10} /> Mercado Cerrado (Semana {careerCurrentWeek})
                         </span>
                       )}
                     </div>
@@ -3184,7 +3203,7 @@ export const CareerView = ({
                             </p>
                           </div>
                         </div>
-                      ) : currentWeekInfo.isMarketOpen ? (
+                      ) : isMarketOpen ? (
                         <div className='bg-emerald-950/30 border border-emerald-500/30 rounded-2xl p-3.5 flex items-center gap-3'>
                           <div className='w-8 h-8 rounded-xl bg-emerald-500/20 text-emerald-400 flex items-center justify-center shrink-0'>
                             <Sparkles size={16} />
@@ -3201,7 +3220,7 @@ export const CareerView = ({
                           <div>
                             <p className='text-[9px] font-black uppercase text-amber-300'>Mercado Laboral Cerrado</p>
                             <p className='text-[9px] font-bold text-slate-300 mt-0.5 leading-snug'>
-                              Las postulaciones oficiales se admiten en la <strong>Semana 1 (Apertura de Verano)</strong> y en la <strong>Apertura de Invierno (Ecuador del campeonato)</strong>. Puedes explorar los clubes y su estado actual en todo momento.
+                              Las postulaciones oficiales se admiten en las <strong>Semanas 1-2 (Mercado de Verano)</strong> y en las <strong>Semanas 21-24 (Mercado de Invierno)</strong>. Puedes explorar los clubes y su estado actual en todo momento.
                             </p>
                           </div>
                         </div>
@@ -3213,7 +3232,7 @@ export const CareerView = ({
                             const isMyCurrentTeam = v.teamId === career.teamId && v.compId === career.compId && v.div === career.div;
                             const isThisApplied = career.activeApplication && career.activeApplication.teamId === v.teamId;
                             const isLocked = !!career.activeApplication && !isThisApplied;
-                            const isMarketClosed = !currentWeekInfo.isMarketOpen;
+                            const isMarketClosed = !isMarketOpen;
 
                             return (
                               <div
@@ -3651,9 +3670,16 @@ export const CareerView = ({
           if (onOpenChampions) onOpenChampions();
           setTab('cl');
         }}
+        onOpenUel={() => {
+          setShowEndSeasonModal(false);
+          if (onOpenUel) onOpenUel();
+          setTab('uel');
+        }}
         onNewSeason={onNewSeason}
         isClQualified={isClQualified}
         championsFinished={championsFinished}
+        isUelQualified={isUelQualified && !!uelInfo?.alive}
+        uelFinished={uelFinished || !!uelInfo?.eliminated}
         allLeaguesFinished={allLeaguesFinished}
         team={team}
         position={position}
@@ -3821,7 +3847,7 @@ export const CareerView = ({
 
 /* ========================== BALANCE DE TEMPORADA ========================== */
 export const CareerSeasonReviewModal = ({ review, onAcceptOffer, onRenew, onStay, ui }) => {
-  const { Shield } = ui;
+  const { Shield } = ui || {};
   const [pendingOffer, setPendingOffer] = useState(null);
   const [confirmRenew, setConfirmRenew] = useState(false);
   if (!review) return null;
@@ -3999,7 +4025,7 @@ export const CareerSeasonReviewModal = ({ review, onAcceptOffer, onRenew, onStay
 
 /* ============================ PARTIDO DE CARRERA ============================ */
 export const CareerMatchView = ({ matchState, rolling, onRoll, onFinish, ui }) => {
-  const { Shield, DieIcon, PenaltyDots } = ui;
+  const { Shield, DieIcon, PenaltyDots } = ui || {};
   if (!matchState) return null;
 
   const isChampions = matchState.isChampions || matchState.careerChampionsMatch;
