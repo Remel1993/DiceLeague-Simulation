@@ -1,6 +1,6 @@
 // Career Champions League Hub
 import React, { useState, useMemo } from 'react';
-import { Trophy, Dices, Zap, Shield as ShieldIcon, ChevronRight, Calendar, Award, CheckCircle, CheckCircle2, XCircle, Clock, Sparkles, Layers, ArrowLeft, RotateCcw, ShieldCheck, Dumbbell, Target, Lock, BarChart3, Swords } from 'lucide-react';
+import { Trophy, Dices, Shield as ShieldIcon, ChevronRight, Calendar, Award, CheckCircle, CheckCircle2, XCircle, Clock, Sparkles, Layers, ArrowLeft, RotateCcw, ShieldCheck, Dumbbell, Target, Lock, BarChart3, Swords } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { clPhaseLabel, getChampionsObjectiveTarget, CL_PHASE_ORDER, tacticalOptions, sameDist, generateLeagueSchedule, getChampionsMatchKey } from '../lib/career';
 import { sanitizeChampionsBracket } from '../lib/championsSanitizer';
@@ -10,9 +10,6 @@ interface CareerChampionsHubProps {
   team: any;
   clComp: any;
   clInfo: any;
-  onPlayChampionsMatch: () => void;
-  onSimulateChampionsMatch: () => void;
-  onSimulateAllChampions?: () => void;
   onDrawChampions?: (forceRegen?: boolean) => void;
   onPerformKnockoutDraw?: () => void;
   onOpenNewSeason?: () => void;
@@ -32,9 +29,6 @@ export const CareerChampionsHub: React.FC<CareerChampionsHubProps> = ({
   team,
   clComp,
   clInfo,
-  onPlayChampionsMatch,
-  onSimulateChampionsMatch,
-  onSimulateAllChampions,
   onDrawChampions,
   onPerformKnockoutDraw,
   onOpenNewSeason,
@@ -936,23 +930,54 @@ export const CareerChampionsHub: React.FC<CareerChampionsHubProps> = ({
                     </div>
                   </div>
                 ) : (
-                  /* Acciones de Partido cuando sí es fecha UEFA */
-                  <div className='grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1'>
-                    <button
-                      onClick={onPlayChampionsMatch}
-                      className='w-full py-4 rounded-2xl text-[10px] font-black uppercase italic tracking-widest transition-all flex items-center justify-center gap-2 border bg-slate-900/50 hover:bg-slate-800/60 backdrop-blur-md text-white border-blue-400/30 active:scale-95 cursor-pointer shadow-lg'
-                    >
-                      <Dices size={16} className='text-slate-300' />
-                      <span>Jugar Partido con Dados</span>
-                    </button>
+                  /* Hub estrictamente informativo: los partidos solo se juegan desde la interfaz Principal de Carrera */
+                  <div className='space-y-3 pt-1'>
+                    <div className='p-3.5 bg-gradient-to-r from-blue-950/60 via-slate-900/85 to-indigo-950/50 border border-blue-400/30 rounded-2xl space-y-2 text-left shadow-lg'>
+                      <div className='flex items-center justify-between gap-2 flex-wrap'>
+                        <span className='text-[8px] font-black uppercase px-2 py-0.5 rounded-md bg-blue-500/20 text-blue-300 border border-blue-500/30 flex items-center gap-1'>
+                          <Lock size={10} /> Hub Informativo · Fecha Europea Lista
+                        </span>
+                        <span className='text-[8px] font-bold text-slate-400 uppercase'>
+                          Semana {currentWeek}
+                        </span>
+                      </div>
+                      <p className='text-[10px] font-medium text-slate-200 leading-relaxed'>
+                        Este hub de Champions League es únicamente informativo (grupos, cuadro, calendario y objetivos). Para jugar o simular este partido debes hacerlo desde la pestaña <strong>Principal</strong> de Carrera.
+                      </p>
+                      {onBackToCareer && (
+                        <button
+                          onClick={onBackToCareer}
+                          className='w-full py-3 mt-1 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-black uppercase italic text-[10px] tracking-widest active:scale-95 transition-all shadow-md flex items-center justify-center gap-2 cursor-pointer'
+                        >
+                          <ArrowLeft size={14} />
+                          <span>Ir a Principal para Jugar o Simular</span>
+                        </button>
+                      )}
+                    </div>
 
-                    <button
-                      onClick={onSimulateChampionsMatch}
-                      className='w-full py-4 rounded-2xl text-[10px] font-black uppercase italic tracking-widest transition-all border flex items-center justify-center gap-2 bg-slate-800 hover:bg-slate-700 text-slate-200 border-white/10 active:scale-95 cursor-pointer shadow-lg'
-                    >
-                      <Zap size={16} className='text-amber-400' />
-                      <span>Simular Partido Rápido</span>
-                    </button>
+                    <div className='grid grid-cols-3 gap-2'>
+                      <button
+                        onClick={() => setSubTab('groups')}
+                        className='py-3 font-black uppercase italic text-[9px] tracking-wider rounded-2xl bg-blue-600/30 hover:bg-blue-600/50 text-blue-200 border border-blue-400/30 active:scale-95 transition-all flex items-center justify-center gap-1'
+                      >
+                        <BarChart3 size={12} className='text-blue-300' />
+                        <span>Grupos</span>
+                      </button>
+                      <button
+                        onClick={() => setSubTab('bracket')}
+                        className='py-3 font-black uppercase italic text-[9px] tracking-wider rounded-2xl bg-purple-600/30 hover:bg-purple-600/50 text-purple-200 border border-purple-400/30 active:scale-95 transition-all flex items-center justify-center gap-1'
+                      >
+                        <Swords size={12} className='text-purple-300' />
+                        <span>Cuadro</span>
+                      </button>
+                      <button
+                        onClick={() => setSubTab('schedule')}
+                        className='py-3 font-black uppercase italic text-[9px] tracking-wider rounded-2xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-white/10 active:scale-95 transition-all flex items-center justify-center gap-1'
+                      >
+                        <Calendar size={12} className='text-slate-300' />
+                        <span>Calendario</span>
+                      </button>
+                    </div>
                   </div>
                 )}
               </div>

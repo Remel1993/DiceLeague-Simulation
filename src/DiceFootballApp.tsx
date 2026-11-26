@@ -716,6 +716,64 @@ function DiceFootballApp() {
       return next;
     });
 
+    let endSeasonFallbackOffers: any[] = [];
+    if (career?.active && careerTeam && career.signedForSeason !== seasonNow && (!career.offers || career.offers.length === 0)) {
+      const finishedComp = finishedLeaguesState[career.compId];
+      const divTeams = finishedComp ? (career.div === 2 ? finishedComp.teams2 : finishedComp.teams) || [] : [];
+      const sortedDiv = [...divTeams].sort((a: any, b: any) =>
+        (b.pts || 0) - (a.pts || 0) ||
+        ((b.gf || 0) - (b.ga || 0)) - ((a.gf || 0) - (a.ga || 0)) ||
+        (b.gf || 0) - (a.gf || 0)
+      );
+      const posIdx = sortedDiv.findIndex((t: any) => t.id === career.teamId || t.name === careerTeam.name);
+      const pos = posIdx >= 0 ? posIdx + 1 : sortedDiv.length || 10;
+      const expPos = expectedPosition(divTeams, career.teamId);
+      const perf = readPerformance(pos, expPos);
+      const cStart = career.contractStart || career.startedSeason || seasonNow;
+      const sServed = seasonNow - cStart + 1;
+      const cEnd = !career.fired && sServed >= (career.contractSeasons || CONTRACT_SEASONS);
+      const leagueNames = Object.fromEntries(LEAGUE_IDS.map(id => [id, finishedLeaguesState[id]?.name || comps[id]?.name]));
+      const fTeam = posIdx >= 0 ? sortedDiv[posIdx] : careerTeam;
+      const objItems = seasonObjectives({
+        tier: career.tier || 1,
+        div: career.div,
+        position: pos,
+        expected: expPos,
+        wins: fTeam?.w || 0,
+        draws: fTeam?.d || 0,
+        played: fTeam?.p || 0,
+        totalRounds: Math.max(0, ((divTeams.length || 20) - 1) * 2),
+        reputation: career.reputation || 10,
+        pe: career.pe || 0,
+        career,
+        total: divTeams.length || 20,
+        clQualified: !!careerClInfo,
+        clPhase: careerClInfo?.phase,
+        clChampion: !!careerClInfo?.champion,
+        clEliminated: !!careerClInfo?.eliminated,
+        uelQualified: !!careerUelInfo && !careerUelInfo.notQualified,
+        uelPhase: careerUelInfo?.phase,
+        uelChampion: !!careerUelInfo?.champion,
+        uelEliminated: !!careerUelInfo?.eliminated
+      });
+      const metCount = objItems.filter((o: any) => !o.extra && o.done).length;
+      endSeasonFallbackOffers = buildOffers({
+        comps: finishedLeaguesState,
+        career,
+        performance: perf,
+        reputation: clampRep(career.reputation || 10),
+        season: seasonNow,
+        leagueNames,
+        kind: career.fired ? 'fired' : cEnd ? 'renewal' : 'performance',
+        objectivesMet: metCount,
+        isSeasonEnd: true,
+        isChampion: pos === 1,
+        isPromoted: career.div === 2 && pos <= 3,
+        clChampion: !!careerClInfo?.champion,
+        uelChampion: !!careerUelInfo?.champion
+      });
+    }
+
     setSeasonState({ season: seasonNow + 1, globalMatchday: 1, currentWeek: 1, phase: 'leagues' });
     setCareer(c => {
       if (!c.active) return c;
@@ -736,6 +794,9 @@ function DiceFootballApp() {
         c.lastProcessedSeason === seasonNow &&
         (c.seasonHistory || []).some((h: any) => h.season === seasonNow && h.promoted)
       );
+      const shouldKeepOrFillOffers = (c.offers && c.offers.length > 0)
+        ? c.offers
+        : (c.signedForSeason !== seasonNow ? endSeasonFallbackOffers : []);
       return {
         ...c,
         div: updatedDiv,
@@ -747,6 +808,8 @@ function DiceFootballApp() {
         uelChampion: false,
         signingBonus: 0,
         seasonStartReputation: clampRep(c.reputation || 10),
+        offers: shouldKeepOrFillOffers,
+        lastProcessedSeason: c.lastProcessedSeason || seasonNow,
         trophies: {
           ...c.trophies,
           promotions: (c.trophies?.promotions || 0) + (wonPromotion && !alreadyCountedPromotion ? 1 : 0)
@@ -5286,11 +5349,24 @@ function DiceFootballApp() {
 
     const kind = fired ? 'fired' : contractEnd ? 'renewal' : 'performance';
     const leagueNames = Object.fromEntries(LEAGUE_IDS.map(id => [id, comps[id]?.name]));
-    // Las ofertas dependen de reputación + objetivos cumplidos: como mucho un
-    // Tier por encima, y tras un despido sólo proyectos menores (o ninguno).
-    const offers = buildOffers({
-      comps, career, performance, reputation: repAfter, season, leagueNames, kind, objectivesMet
-    });
+    // Las ofertas de fin de temporada siguen la lógica FIFA: escaladas por reputación, títulos y objetivos.
+    const offers = (career.lastProcessedSeason === season && career.offers && career.offers.length > 0)
+      ? career.offers
+      : buildOffers({
+          comps,
+          career,
+          performance,
+          reputation: repAfter,
+          season,
+          leagueNames,
+          kind,
+          objectivesMet,
+          isSeasonEnd: true,
+          isChampion: position === 1,
+          isPromoted: career.div === 2 && position <= 3,
+          clChampion: !!careerClInfo?.champion,
+          uelChampion: !!careerUelInfo?.champion
+        });
 
     // Los PE ganados nunca exceden lo que aún puede mejorarse en el club
     const peRoom = Math.max(0, remainingUpgradeCost(careerTeam, newTier) - (career.pe || 0));
@@ -5576,7 +5652,7 @@ function DiceFootballApp() {
     }));
   };
 
-  // Postulación activa a un club vacante (máximo 1 activa, evaluación a ciegas de 2 semanas)
+  // Postulación activa a un club vacante (máximo 1 activa, evaluación a ciegas de 3 semanas)
   const submitCareerApplication = (vacancy) => {
     if (!vacancy) return;
     const season = seasonState.season || 1;
@@ -5598,7 +5674,7 @@ function DiceFootballApp() {
           standingStatus: vacancy.standingStatus,
           requiredObjective: vacancy.requiredObjective,
           submittedMatchday: careerMd,
-          weeksRemaining: 2,
+          weeksRemaining: 3,
           status: 'review'
         }
       };

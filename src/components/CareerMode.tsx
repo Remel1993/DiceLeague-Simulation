@@ -1656,7 +1656,7 @@ export const CareerView = ({
                     {/* Botón de Champions League cuando el equipo sigue vivo en eliminatorias activas */}
                     {isClQualified && !championsFinished && careerCurrentWeek <= 42 && clInfo?.alive && (
                       <div className='space-y-1.5'>
-                        {isChampionsDate ? (
+                        {(isChampionsDate || isClPending) ? (
                           <div className='grid grid-cols-1 sm:grid-cols-2 gap-2'>
                             <button
                               onClick={() => {
@@ -1706,7 +1706,7 @@ export const CareerView = ({
                     {/* Ver Europa League si está clasificado */}
                     {isUelQualified && (
                       <div className='pt-1'>
-                        {!uelFinished && isEuropaDate && careerCurrentWeek <= 42 && uelInfo?.alive ? (
+                        {!uelFinished && (isEuropaDate || isUelPending) && careerCurrentWeek <= 42 && uelInfo?.alive ? (
                           <div className='space-y-1.5'>
                             <div className='grid grid-cols-1 sm:grid-cols-2 gap-2'>
                               <button
@@ -2203,14 +2203,7 @@ export const CareerView = ({
                       </button>
                     )}
                     <div className='grid grid-cols-1 sm:grid-cols-2 gap-2'>
-                      {onOpenChampions && isClQualified && !championsFinished && careerCurrentWeek <= 42 && clInfo?.alive ? (
-                        <button
-                          onClick={onOpenChampions}
-                          className='bg-blue-600 hover:bg-blue-500 text-white py-3 rounded-2xl text-[10px] font-black uppercase italic tracking-widest shadow-md active:scale-95 transition-all flex items-center justify-center gap-1.5 cursor-pointer'
-                        >
-                          <Trophy size={14} /> Jugar Champions
-                        </button>
-                      ) : onOpenUel && isUelQualified && !uelFinished && careerCurrentWeek <= 42 && uelInfo?.alive ? (
+                      {onOpenUel && isUelQualified && !uelFinished && careerCurrentWeek <= 42 && uelInfo?.alive && !(isClQualified && !championsFinished) ? (
                         <button
                           onClick={onOpenUel}
                           className='bg-amber-600 hover:bg-amber-500 text-white py-3 rounded-2xl text-[10px] font-black uppercase italic tracking-widest shadow-md active:scale-95 transition-all flex items-center justify-center gap-1.5 cursor-pointer'
@@ -3050,9 +3043,6 @@ export const CareerView = ({
               team={team}
               clComp={clComp}
               clInfo={clInfo}
-              onPlayChampionsMatch={onPlayChampionsMatch || onOpenChampions}
-              onSimulateChampionsMatch={onSimulateChampionsMatch}
-              onSimulateAllChampions={onSimulateAllChampions}
               onDrawChampions={onDrawChampions}
               onPerformKnockoutDraw={onPerformKnockoutDraw}
               onOpenNewSeason={onNewSeason}
@@ -3075,9 +3065,6 @@ export const CareerView = ({
               uelComp={uelComp}
               uelInfo={uelInfo}
               clComp={clComp}
-              onPlayUelMatch={onPlayUelMatch || onOpenUel}
-              onSimulateUelMatch={onSimulateUelMatch}
-              onSimulateAllUel={onSimulateAllUel}
               onOpenNewSeason={onNewSeason}
               onBackToCareer={() => setTab('main')}
               onOpenDrill={() => setShowDrillModal(true)}
@@ -3125,7 +3112,7 @@ export const CareerView = ({
                       </span>
                     </div>
                     <span className='text-[9px] font-black uppercase px-2.5 py-1 rounded-full bg-sky-500/20 text-sky-200 border border-sky-500/30'>
-                      {career.activeApplication.weeksRemaining ?? 2} {career.activeApplication.weeksRemaining === 1 ? 'semana restante' : 'semanas restantes'}
+                      {career.activeApplication.weeksRemaining ?? 3} {career.activeApplication.weeksRemaining === 1 ? 'semana restante' : 'semanas restantes'}
                     </span>
                   </div>
 
@@ -3209,7 +3196,7 @@ export const CareerView = ({
                             <Sparkles size={16} />
                           </div>
                           <p className='text-[9px] font-bold text-emerald-100 leading-snug'>
-                            <strong className='text-white uppercase'>Ventana de Mercado Activa:</strong> Puedes enviar tu candidatura formal a <strong className='text-white'>1 vacante</strong>. La junta directiva realizará una evaluación a ciegas de <strong className='text-white'>2 semanas</strong>.
+                            <strong className='text-white uppercase'>Ventana de Mercado Activa:</strong> Puedes enviar tu candidatura formal a <strong className='text-white'>1 vacante</strong>. La junta directiva realizará una evaluación a ciegas de <strong className='text-white'>3 semanas</strong>.
                           </p>
                         </div>
                       ) : (
@@ -3328,7 +3315,7 @@ export const CareerView = ({
                                     onClick={() => handleApplyToJob(v)}
                                     className='w-full bg-gradient-to-r from-sky-500 via-blue-600 to-indigo-600 hover:from-sky-400 hover:to-indigo-500 text-white py-3 rounded-xl text-[9px] font-black uppercase italic tracking-widest active:scale-95 transition-all flex items-center justify-center gap-1.5 shadow-lg shadow-sky-600/20'
                                   >
-                                    <Briefcase size={13} /> Postularse al Club (Evaluación 2 Semanas)
+                                    <Briefcase size={13} /> Postularse al Club (Evaluación 3 Semanas)
                                   </button>
                                 )}
                               </div>
@@ -3665,15 +3652,10 @@ export const CareerView = ({
         onClose={() => setShowEndSeasonModal(false)}
         onGoToInbox={() => setTab('market')}
         onOpenReview={onOpenReview}
-        onOpenChampions={() => {
-          setShowEndSeasonModal(false);
-          if (onOpenChampions) onOpenChampions();
-          setTab('cl');
-        }}
         onOpenUel={() => {
           setShowEndSeasonModal(false);
           if (onOpenUel) onOpenUel();
-          setTab('uel');
+          setTab('main');
         }}
         onNewSeason={onNewSeason}
         isClQualified={isClQualified}
@@ -3775,10 +3757,10 @@ export const CareerView = ({
 
               <div className='bg-black/40 rounded-2xl p-3.5 border border-white/5 space-y-2 text-left'>
                 <div className='flex items-center gap-2 text-sky-300 text-[9px] font-black uppercase'>
-                  <Clock size={13} /> Proceso de Evaluación: 2 Semanas
+                  <Clock size={13} /> Proceso de Evaluación: 3 Semanas
                 </div>
                 <p className='text-[9px] font-bold text-slate-300 leading-relaxed'>
-                  La junta directiva de <strong>{submissionModal.teamName}</strong> evaluará tu trayectoria y rendimiento durante las próximas <strong>2 semanas de juego</strong>.
+                  La junta directiva de <strong>{submissionModal.teamName}</strong> evaluará tu trayectoria y rendimiento durante las próximas <strong>3 semanas de juego</strong>.
                 </p>
                 <p className='text-[8.5px] font-bold text-slate-400 leading-snug'>
                   Recibirás una alerta emergente formal en pantalla con la resolución de la directiva y opciones para aceptar, rechazar o decidir más tarde.

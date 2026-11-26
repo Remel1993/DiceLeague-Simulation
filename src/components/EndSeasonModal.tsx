@@ -8,7 +8,6 @@ interface EndSeasonModalProps {
   onClose: () => void;
   onGoToInbox: () => void;
   onOpenReview: () => void;
-  onOpenChampions?: () => void;
   onOpenUel?: () => void;
   onNewSeason?: () => void;
   isClQualified?: boolean;
@@ -33,7 +32,6 @@ export const EndSeasonModal: React.FC<EndSeasonModalProps> = ({
   onClose,
   onGoToInbox,
   onOpenReview,
-  onOpenChampions,
   onOpenUel,
   onNewSeason,
   isClQualified = false,
@@ -162,7 +160,7 @@ export const EndSeasonModal: React.FC<EndSeasonModalProps> = ({
           </p>
           <p className="text-[11px] font-bold text-slate-100 leading-snug">
             {isClQualified && !championsFinished
-              ? 'Disputa tus eliminatorias de Champions League, revisa tu Buzón de ofertas o inicia la siguiente temporada.'
+              ? 'Revisa tu Buzón de ofertas, consulta tu balance o continúa hacia la siguiente temporada.'
               : isUelQualified && !uelFinished
               ? 'Disputa tus eliminatorias de UEFA Europa League, revisa tu Buzón de ofertas o inicia la siguiente temporada.'
               : 'Revisa tu Buzón de ofertas y firma tu nuevo contrato, revisa tu balance o inicia la siguiente temporada.'}
@@ -171,20 +169,6 @@ export const EndSeasonModal: React.FC<EndSeasonModalProps> = ({
 
         {/* Acciones */}
         <div className="mt-5 space-y-2">
-          {/* Botón directo para ir y jugar la Champions League (solo si el club clasificó y aún está en juego) */}
-          {onOpenChampions && isClQualified && !championsFinished && (
-            <button
-              onClick={() => {
-                onClose();
-                onOpenChampions();
-              }}
-              className="w-full bg-blue-600 hover:bg-blue-500 text-white py-3.5 rounded-2xl text-[10px] font-black uppercase italic tracking-widest active:scale-95 transition-all flex items-center justify-center gap-2 border border-blue-400/40 shadow-md"
-            >
-              <Trophy size={16} className="text-amber-300" />
-              Jugar Champions League <ArrowRight size={14} />
-            </button>
-          )}
-
           {/* Botón directo para ir y jugar la Europa League (solo si el club sigue vivo y aún está en juego) */}
           {onOpenUel && isUelQualified && !uelFinished && !(isClQualified && !championsFinished) && (
             <button

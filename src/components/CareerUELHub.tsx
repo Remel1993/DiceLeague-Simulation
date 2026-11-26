@@ -29,9 +29,6 @@ export interface CareerUELHubProps {
   uelComp: any;
   uelInfo: any;
   clComp?: any;
-  onPlayUelMatch: () => void;
-  onSimulateUelMatch: () => void;
-  onSimulateAllUel?: () => void;
   onOpenNewSeason?: () => void;
   onBackToCareer?: () => void;
   onOpenDrill?: () => void;
@@ -49,9 +46,6 @@ export const CareerUELHub: React.FC<CareerUELHubProps> = ({
   uelComp,
   uelInfo,
   clComp,
-  onPlayUelMatch,
-  onSimulateUelMatch,
-  onSimulateAllUel,
   onOpenNewSeason,
   onBackToCareer,
   onOpenDrill,
@@ -662,23 +656,47 @@ export const CareerUELHub: React.FC<CareerUELHubProps> = ({
                   </div>
                 ) : (
                   <>
-                    {/* Botones de Acción */}
-                    <div className='grid grid-cols-2 gap-2 pt-1'>
-                      <button
-                        onClick={onPlayUelMatch}
-                        className='py-3.5 font-black uppercase italic text-[11px] tracking-widest rounded-2xl transition-all flex items-center justify-center gap-2 border bg-gradient-to-r from-amber-500 via-orange-500 to-amber-600 hover:from-amber-400 hover:to-orange-500 text-slate-950 shadow-xl active:scale-95 border-amber-300/40 cursor-pointer'
-                      >
-                        <Swords size={16} />
-                        <span>Jugar Partido</span>
-                      </button>
+                    {/* Hub estrictamente informativo: los partidos solo se juegan desde la interfaz Principal de Carrera */}
+                    <div className='space-y-3 pt-1'>
+                      <div className='p-3.5 bg-gradient-to-r from-amber-950/60 via-slate-900/85 to-orange-950/50 border border-amber-400/30 rounded-2xl space-y-2 text-left shadow-lg'>
+                        <div className='flex items-center justify-between gap-2 flex-wrap'>
+                          <span className='text-[8px] font-black uppercase px-2 py-0.5 rounded-md bg-amber-500/20 text-amber-300 border border-amber-500/30 flex items-center gap-1'>
+                            <Lock size={10} /> Hub Informativo · Fecha Europea Lista
+                          </span>
+                          <span className='text-[8px] font-bold text-slate-400 uppercase'>
+                            Semana {currentWeek}
+                          </span>
+                        </div>
+                        <p className='text-[10px] font-medium text-slate-200 leading-relaxed'>
+                          Este hub de Europa League es únicamente informativo (llaves, calendario, clubes y objetivos). Para jugar o simular este partido debes hacerlo desde la pestaña <strong>Principal</strong> de Carrera.
+                        </p>
+                        {onBackToCareer && (
+                          <button
+                            onClick={onBackToCareer}
+                            className='w-full py-3 mt-1 rounded-xl bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-400 hover:to-orange-500 text-slate-950 font-black uppercase italic text-[10px] tracking-widest active:scale-95 transition-all shadow-md flex items-center justify-center gap-2 cursor-pointer'
+                          >
+                            <ArrowLeft size={14} />
+                            <span>Ir a Principal para Jugar o Simular</span>
+                          </button>
+                        )}
+                      </div>
 
-                      <button
-                        onClick={onSimulateUelMatch}
-                        className='py-3.5 font-black uppercase italic text-[11px] tracking-widest rounded-2xl border transition-all flex items-center justify-center gap-2 bg-slate-800/90 hover:bg-slate-700 text-amber-300 border-amber-500/30 shadow-lg active:scale-95 cursor-pointer'
-                      >
-                        <Zap size={16} />
-                        <span>Simular</span>
-                      </button>
+                      <div className='grid grid-cols-2 gap-2'>
+                        <button
+                          onClick={() => setSubTab('bracket')}
+                          className='py-3 font-black uppercase italic text-[10px] tracking-wider rounded-2xl bg-amber-600/30 hover:bg-amber-600/50 text-amber-200 border border-amber-400/30 active:scale-95 transition-all flex items-center justify-center gap-1.5'
+                        >
+                          <Swords size={13} className='text-amber-300' />
+                          <span>Ver Cuadro</span>
+                        </button>
+                        <button
+                          onClick={() => setSubTab('schedule')}
+                          className='py-3 font-black uppercase italic text-[10px] tracking-wider rounded-2xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-white/10 active:scale-95 transition-all flex items-center justify-center gap-1.5'
+                        >
+                          <Calendar size={13} className='text-slate-300' />
+                          <span>Ver Calendario</span>
+                        </button>
+                      </div>
                     </div>
 
                     {/* Acciones de Preparación Pre-Partido */}

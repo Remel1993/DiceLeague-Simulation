@@ -8,7 +8,8 @@ import {
   seasonObjectives,
   calculateBoardConfidence,
   evaluateApplication,
-  fireChance
+  fireChance,
+  buildOffers
 } from './career';
 import { getLeagueMatchdayForWeek, getWeekForLeagueMatchday, getSemanaCalendario } from './seasonCalendar';
 import { buildCLPool, buildUELKnockout } from './knockoutEngine';
@@ -92,7 +93,7 @@ test('normalizeCareerStats and accumulateCareerStats preserve stats across Liga,
   assert.deepEqual(afterUel, { matches: 15, played: 15, wins: 8, draws: 4, losses: 3, gf: 24, ga: 14 });
 });
 
-test('resolveCareerApplicationAndOffers runs 2-week blind evaluation and decays existing offers 2 -> 1 -> 0 -> pruned', () => {
+test('resolveCareerApplicationAndOffers runs 3-week blind evaluation and decays existing offers 2 -> 1 -> 0 -> pruned', () => {
   const teams = Array.from({ length: 20 }, (_, i) => ({
     id: i + 1,
     name: `Team ${i + 1}`,
@@ -108,7 +109,7 @@ test('resolveCareerApplicationAndOffers runs 2-week blind evaluation and decays 
     trophies: { leagues: 1, champions: 0, uel: 0, promotions: 1 },
     activeApplication: {
       status: 'review',
-      weeksRemaining: 2,
+      weeksRemaining: 3,
       compId: 'L1',
       compName: 'LaLiga',
       div: 1,
@@ -127,14 +128,14 @@ test('resolveCareerApplicationAndOffers runs 2-week blind evaluation and decays 
     applicationHistory: []
   };
 
-  // Week 1 tick: application goes 2 -> 1, offers decay 2 -> 1, 1 -> 0 (expired), 0 -> removed
+  // Week 1 tick: application goes 3 -> 2, offers decay 2 -> 1, 1 -> 0 (expired), 0 -> removed
   const wk1 = resolveCareerApplicationAndOffers(baseCareer, {
     currentTeams: teams,
     currentPosition: 3,
     matchdayLabel: 15,
     season: 2
   });
-  assert.equal(wk1.activeApplication?.weeksRemaining, 1);
+  assert.equal(wk1.activeApplication?.weeksRemaining, 2);
   assert.equal(wk1.appResolutionModal, null);
   assert.equal(wk1.offers.length, 2);
   assert.deepEqual(
@@ -145,19 +146,29 @@ test('resolveCareerApplicationAndOffers runs 2-week blind evaluation and decays 
     ]
   );
 
-  // Week 2 tick: application resolves (weeksRemaining 1 -> 0), offer-last-week (0) removed, offer-fresh 1 -> 0 (expired), new accepted offer added
+  // Week 2 tick: application goes 2 -> 1, offer-last-week (0) removed, offer-fresh 1 -> 0 (expired)
   const wk2 = resolveCareerApplicationAndOffers(
     { ...baseCareer, activeApplication: wk1.activeApplication, offers: wk1.offers, applicationHistory: wk1.applicationHistory },
     { currentTeams: teams, currentPosition: 3, matchdayLabel: 16, season: 2 }
   );
-  assert.equal(wk2.activeApplication, null);
-  assert.equal(wk2.appResolutionModal?.accepted, true);
-  assert.equal(wk2.applicationHistory.length, 1);
-  assert.equal(wk2.applicationHistory[0].accepted, true);
-  assert.equal(wk2.offers[0].teamName, 'Sevilla FC');
-  assert.equal(wk2.offers[0].weeksRemaining, 2);
-  assert.equal(wk2.offers[1].id, 'offer-fresh');
-  assert.equal(wk2.offers[1].expired, true);
+  assert.equal(wk2.activeApplication?.weeksRemaining, 1);
+  assert.equal(wk2.appResolutionModal, null);
+  assert.equal(wk2.offers.length, 1);
+  assert.equal(wk2.offers[0].id, 'offer-fresh');
+  assert.equal(wk2.offers[0].expired, true);
+
+  // Week 3 tick: application resolves (weeksRemaining 1 -> 0), offer-fresh removed, new accepted offer added
+  const wk3 = resolveCareerApplicationAndOffers(
+    { ...baseCareer, activeApplication: wk2.activeApplication, offers: wk2.offers, applicationHistory: wk2.applicationHistory },
+    { currentTeams: teams, currentPosition: 3, matchdayLabel: 17, season: 2 }
+  );
+  assert.equal(wk3.activeApplication, null);
+  assert.equal(wk3.appResolutionModal?.accepted, true);
+  assert.equal(wk3.applicationHistory.length, 1);
+  assert.equal(wk3.applicationHistory[0].accepted, true);
+  assert.equal(wk3.offers.length, 1);
+  assert.equal(wk3.offers[0].teamName, 'Sevilla FC');
+  assert.equal(wk3.offers[0].weeksRemaining, 2);
 });
 
 test('seasonObjectives, calculateBoardConfidence, evaluateApplication and fireChance enforce coherent career logistics', () => {
@@ -200,4 +211,69 @@ test('seasonObjectives, calculateBoardConfidence, evaluateApplication and fireCh
   assert.equal(fireChance({ objective: { fire: true }, score: -3, objectivesMet: 0, badStreak: 2, tier: 4 }), 1);
   assert.equal(fireChance({ objective: { riskFire: false }, score: -2, objectivesMet: 0, badStreak: 2, tier: 2 }), 0.35);
   assert.equal(fireChance({ objective: { score: 2 }, score: 2, objectivesMet: 3, badStreak: 0, tier: 2 }), 0);
+});
+
+test('buildOffers always generates EA Sports FIFA-style offers at season end across tiers, champions, low-rep & fired', () => {
+  const mockComps = buildMockLeagues();
+  const leagueNames = Object.fromEntries(LEAGUE_IDS.map((id) => [id, mockComps[id].name]));
+
+  // 1. Tier 4 league champion whose expected position was 1 (score = 0) must still get prestigious offers
+  const champOffers = buildOffers({
+    comps: mockComps,
+    career: { compId: 'L1', div: 1, teamId: mockComps.L1.teams[0].id, tier: 4 },
+    performance: { score: 0, label: 'Campeón esperado' },
+    reputation: 88,
+    season: 1,
+    leagueNames,
+    kind: 'performance',
+    objectivesMet: 3,
+    isSeasonEnd: true,
+    isChampion: true
+  });
+  assert.ok(champOffers.length >= 3, 'Tier 4 league champion must receive at least 3 offers');
+  const uniqueChampLeagues = new Set(champOffers.map((o: any) => o.compId));
+  assert.ok(uniqueChampLeagues.size >= 2, 'Offers should span multiple leagues like FIFA');
+
+  // 2. Low-reputation Tier 2 manager in Class A league finishing on expectation (score 0, 1 objective met)
+  const lowRepOffers = buildOffers({
+    comps: mockComps,
+    career: { compId: 'L1', div: 1, teamId: mockComps.L1.teams[10].id, tier: 2 },
+    performance: { score: 0, label: 'En lo esperado' },
+    reputation: 22,
+    season: 1,
+    leagueNames,
+    kind: 'performance',
+    objectivesMet: 1,
+    isSeasonEnd: true
+  });
+  assert.ok(lowRepOffers.length >= 2, 'Low-reputation manager finishing season must receive offers');
+
+  // 3. Contract renewal end-of-season offers
+  const renewalOffers = buildOffers({
+    comps: mockComps,
+    career: { compId: 'L2', div: 1, teamId: mockComps.L2.teams[5].id, tier: 3 },
+    performance: { score: 1, label: 'Por encima de lo esperado' },
+    reputation: 58,
+    season: 3,
+    leagueNames,
+    kind: 'renewal',
+    objectivesMet: 2,
+    isSeasonEnd: true
+  });
+  assert.ok(renewalOffers.length >= 3, 'End-of-contract renewal must receive at least 3 offers');
+
+  // 4. Fired manager always gets rescue offers
+  const firedOffers = buildOffers({
+    comps: mockComps,
+    career: { compId: 'L1', div: 1, teamId: mockComps.L1.teams[15].id, tier: 2 },
+    performance: { score: -3, label: 'Despedido' },
+    reputation: 12,
+    season: 1,
+    leagueNames,
+    kind: 'fired',
+    objectivesMet: 0,
+    isSeasonEnd: true
+  });
+  assert.ok(firedOffers.length >= 2, 'Fired manager must receive guaranteed rescue offers');
+  assert.ok(firedOffers.every((o: any) => o.isRescue === true));
 });

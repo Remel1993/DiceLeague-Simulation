@@ -903,80 +903,149 @@ export const uelProgressRep = ({ champion = false, phaseReached = null, played =
 const MIN_REP_FOR_CLASS = { C: 0, B: 35, A: 60 };
 const MIN_REP_FOR_TIER = { 1: 0, 2: 20, 3: 45, 4: 70 };
 
-/** Cuántas ofertas puede recibir el técnico según su situación y reputación. */
-export const offerCountFor = ({ kind, reputation = 0, objectivesMet = 0, score = 0 }) => {
+/** Cuántas ofertas puede recibir el técnico según su situación, reputación y cierre de temporada. */
+export const offerCountFor = ({
+  kind,
+  reputation = 0,
+  objectivesMet = 0,
+  score = 0,
+  isSeasonEnd = false,
+  isChampion = false,
+  isPromoted = false
+}: {
+  kind?: string;
+  reputation?: number;
+  objectivesMet?: number;
+  score?: number;
+  isSeasonEnd?: boolean;
+  isChampion?: boolean;
+  isPromoted?: boolean;
+}) => {
   if (kind === 'fired') {
     // Al ser despedido, SIEMPRE se garantizan equipos de rescate (entre 2 y 3 opciones)
     return reputation >= 40 ? 3 : 2;
   }
-  if (kind === 'renewal') return reputation >= 45 || objectivesMet >= 2 ? 3 : 2;
-  // Interés por rendimiento durante/al final de una buena temporada
+  if (kind === 'renewal') {
+    return reputation >= 45 || objectivesMet >= 2 || isChampion || isPromoted ? 4 : 3;
+  }
+  if (isSeasonEnd) {
+    if (isChampion || isPromoted || (score >= 2 && objectivesMet >= 2)) {
+      return reputation >= 55 || isChampion ? 4 : 3;
+    }
+    if (objectivesMet >= 1 || score >= 0) return 3;
+    return 2;
+  }
+  // Interés puntual fuera de cierre de temporada
   if (score >= 3 && objectivesMet >= 2) return 3;
   if (score >= 2 || objectivesMet >= 2) return 2;
   return 1;
 };
 
 /**
- * Devuelve ofertas realistas: nunca un salto de más de un Tier, siempre con la
- * reputación suficiente y con proyectos de rescate garantizados tras un despido.
+ * Devuelve ofertas realistas estilo EA Sports FIFA al finalizar la temporada o tras un despido:
+ * escaladas por reputación, títulos, ascensos y objetivos, con diversidad de ligas y respaldo garantizado.
  */
 export const buildOffers = ({
-  comps, career = {}, performance, reputation, season, leagueNames,
-  kind = 'performance', objectivesMet = 0, count = null
-}) => {
+  comps,
+  career = {},
+  performance,
+  reputation = 10,
+  season,
+  leagueNames,
+  kind = 'performance',
+  objectivesMet = 0,
+  count = null,
+  isSeasonEnd = false,
+  isChampion = false,
+  isPromoted = false,
+  clChampion = false,
+  uelChampion = false
+}: any) => {
   if (!comps) return [];
   const score = performance?.score ?? 0;
   const currentTier = career?.tier || 1;
-  const goodSeason = objectivesMet >= 2 && score >= 1;
+  const wonMajorTitle = Boolean(isChampion || clChampion || uelChampion);
+  const strongSeason = Boolean(
+    wonMajorTitle ||
+    isPromoted ||
+    (objectivesMet >= 2 && score >= 1) ||
+    objectivesMet >= 3
+  );
+  const solidSeason = Boolean(strongSeason || objectivesMet >= 1 || score >= 0);
+  const shouldGuaranteeOffers = Boolean(isSeasonEnd || kind === 'fired' || kind === 'renewal');
 
-  // Sin buen año no hay clubes llamando a media temporada
-  if (kind === 'performance' && !goodSeason) return [];
+  // Fuera del cierre de temporada, sin buen rendimiento no hay clubes llamando
+  if (!shouldGuaranteeOffers && kind === 'performance' && !strongSeason) return [];
 
-  const wanted = count ?? offerCountFor({ kind, reputation, objectivesMet, score });
+  const wanted = count ?? offerCountFor({
+    kind,
+    reputation,
+    objectivesMet,
+    score,
+    isSeasonEnd,
+    isChampion: wonMajorTitle,
+    isPromoted
+  });
   if (wanted <= 0) return [];
 
-  // Techo y suelo de nivel según lo ocurrido en la temporada
-  let maxTier, minTier;
+  const effectiveRep = (reputation || 0) + (wonMajorTitle ? 12 : 0) + (isPromoted ? 8 : 0);
+
+  // Techo y suelo de nivel según lo ocurrido en la temporada (progresión realista tipo FIFA)
+  let maxTier: number;
+  let minTier: number;
   if (kind === 'fired') {
     maxTier = Math.max(1, currentTier <= 1 ? 1 : currentTier - 1);
     minTier = 1;
-  } else if (kind === 'renewal') {
-    maxTier = goodSeason ? Math.min(4, currentTier + 1) : currentTier;
+  } else if (kind === 'renewal' || strongSeason) {
+    maxTier = Math.min(4, currentTier + 1);
+    minTier = Math.max(1, currentTier - 1);
+  } else if (solidSeason) {
+    maxTier = effectiveRep >= 65 ? Math.min(4, currentTier + 1) : currentTier;
     minTier = Math.max(1, currentTier - 1);
   } else {
-    maxTier = Math.min(4, currentTier + 1);
-    minTier = currentTier;
+    maxTier = currentTier;
+    minTier = 1;
   }
 
-  const candidates = [];
+  const candidates: any[] = [];
   // Solo ligas de clubes (L1 a L7), excluyendo competiciones de copa o selecciones como Copa del Mundo
   const allCompIds = Object.keys(comps || {}).filter(id => id.startsWith('L') && comps[id]?.type === 'league' && id !== 'C2' && id !== 'WC');
+
+  const isEligibleClub = (compId: string, div: number, team: any) => {
+    if (!team || team.isFlag || team.region || (team as any).wcOrigin) return false;
+    if (compId === career.compId && div === career.div && team.id === career.teamId) return false;
+    return true;
+  };
 
   allCompIds.forEach(compId => {
     const comp = comps[compId];
     if (!comp || comp.type !== 'league' || compId === 'C2' || compId === 'WC') return;
     [1, 2].forEach(div => {
       const teams = div === 2 ? comp.teams2 : comp.teams;
-      (teams || []).forEach(team => {
-        // Excluir selecciones nacionales, países o equipos con bandera o región
-        if (!team || team.isFlag || team.region || (team as any).wcOrigin) return;
-        // No ofrecer el mismo club del que acaba de ser cesado
-        if (compId === career.compId && div === career.div && team.id === career.teamId) return;
+      (teams || []).forEach((team: any) => {
+        if (!isEligibleClub(compId, div, team)) return;
         const tier = tierOf(team);
         const cls = classOf(compId);
         if (tier > (CLASS_INFO[cls]?.maxTier || 4)) return;
         if (tier > maxTier || tier < minTier) return;
 
-        // Filtro de reputación: para despido (rescate), los clubes humildes (Tier 1-2) no exigen reputación alta
+        // Filtro de reputación escalonado (evita bloqueos cuando un mánager humilde cumple en liga Top)
         if (kind !== 'fired') {
-          if (reputation < (MIN_REP_FOR_CLASS[cls] || 0)) return;
-          if (reputation < (MIN_REP_FOR_TIER[tier] || 0)) return;
+          if (tier > currentTier) {
+            const stepReq = Math.max(20, (MIN_REP_FOR_TIER[tier] || 0) - 10);
+            if (!wonMajorTitle && !isPromoted && effectiveRep < stepReq) return;
+            if (cls === 'A' && tier >= 3 && effectiveRep < 45 && !wonMajorTitle) return;
+          } else if (tier >= 3 && effectiveRep < Math.max(20, (MIN_REP_FOR_TIER[tier] || 0) - 15)) {
+            return;
+          }
         } else {
-          // Si es despido, solo se restringe si el club es de clase alta y el tier supera 2
+          // Si es despido, solo se restringe si el club supera Tier 2
           if (tier > 2 && reputation < (MIN_REP_FOR_TIER[tier] || 20)) return;
         }
 
-        const appeal = score * 2 + reputation / 25 - (tier - currentTier) * 1.5;
+        const repFitPenalty = effectiveRep < (MIN_REP_FOR_CLASS[cls] || 0) ? -1.5 : 0;
+        const abroadBonus = compId !== career.compId ? 0.6 : 0;
+        const appeal = score * 2 + effectiveRep / 20 - (tier - currentTier) * 1.2 + repFitPenalty + abroadBonus;
         candidates.push({
           compId, compName: leagueNames?.[compId] || comp.name, div, team, tier, cls,
           appeal, strength: strengthOf(team)
@@ -985,22 +1054,22 @@ export const buildOffers = ({
     });
   });
 
-  // Garantía de Rescate: si tras un despido hay pocos candidatos, buscar activamente equipos humildes (Segunda División o Tier 1-2)
-  if (kind === 'fired' && candidates.length < wanted) {
+  // Garantía de ofertas al final de temporada o tras despido: relajar filtros progresivamente si faltan candidatos
+  if (shouldGuaranteeOffers && candidates.length < wanted) {
+    const fallbackTierCap = kind === 'fired' ? Math.max(1, currentTier) : Math.max(2, maxTier);
     allCompIds.forEach(compId => {
       const comp = comps[compId];
       if (!comp || comp.type !== 'league' || compId === 'C2' || compId === 'WC') return;
       [2, 1].forEach(div => {
         const teams = div === 2 ? comp.teams2 : comp.teams;
-        (teams || []).forEach(team => {
-          if (!team || team.isFlag || team.region || (team as any).wcOrigin) return;
-          if (compId === career.compId && div === career.div && team.id === career.teamId) return;
+        (teams || []).forEach((team: any) => {
+          if (!isEligibleClub(compId, div, team)) return;
           if (candidates.some(c => c.compId === compId && c.div === div && c.team.id === team.id)) return;
           const tier = tierOf(team);
-          if (tier <= Math.max(1, currentTier)) {
+          if (tier <= fallbackTierCap) {
             candidates.push({
               compId, compName: leagueNames?.[compId] || comp.name, div, team, tier,
-              cls: classOf(compId), appeal: 1, strength: strengthOf(team)
+              cls: classOf(compId), appeal: 0.5 - Math.abs(tier - currentTier), strength: strengthOf(team)
             });
           }
         });
@@ -1010,35 +1079,75 @@ export const buildOffers = ({
 
   if (!candidates.length) return [];
 
-  // Reparto por niveles: como mucho UN club del Tier superior; el resto, de tu nivel
-  const stepUp = candidates.filter(c => c.tier === currentTier + 1).sort((a, b) => b.strength - a.strength);
-  const same = candidates.filter(c => c.tier === currentTier).sort(() => Math.random() - 0.5);
-  const lower = candidates.filter(c => c.tier < currentTier).sort((a, b) => b.strength - a.strength);
+  // Reparto por niveles con prioridad de diversidad entre ligas (estilo EA Sports FIFA)
+  const stepUp = candidates.filter(c => c.tier > currentTier).sort((a, b) => b.appeal - a.appeal || b.strength - a.strength);
+  const same = candidates.filter(c => c.tier === currentTier).sort((a, b) => b.appeal - a.appeal || Math.random() - 0.5);
+  const lower = candidates.filter(c => c.tier < currentTier).sort((a, b) => b.appeal - a.appeal || b.strength - a.strength);
 
-  const pick = (arr) => (arr && arr.length ? arr.splice(Math.floor(Math.random() * Math.min(arr.length, 5)), 1)[0] : null);
-  const chosen = [];
-  if (goodSeason && kind !== 'fired' && stepUp.length) {
-    const up = pick(stepUp);
+  const chosen: any[] = [];
+  const usedComps = new Set<string>();
+
+  const pickDiverse = (pool: any[]) => {
+    if (!pool || !pool.length) return null;
+    // Priorizar ligas distintas a las ya elegidas y preferir al menos ofertas internacionales
+    const unseenForeignIdx = pool.findIndex(c => !usedComps.has(c.compId) && c.compId !== career.compId);
+    const unseenAnyIdx = pool.findIndex(c => !usedComps.has(c.compId));
+    const idx = unseenForeignIdx >= 0
+      ? unseenForeignIdx
+      : unseenAnyIdx >= 0
+        ? unseenAnyIdx
+        : Math.floor(Math.random() * Math.min(pool.length, 4));
+    const [picked] = pool.splice(idx, 1);
+    if (picked) {
+      usedComps.add(picked.compId);
+    }
+    return picked || null;
+  };
+
+  if (strongSeason && kind !== 'fired' && stepUp.length) {
+    const up = pickDiverse(stepUp);
     if (up) chosen.push(up);
   }
   while (chosen.length < wanted) {
     const c = kind === 'fired'
-      ? (pick(lower) || pick(same) || pick(candidates))
-      : (pick(same) || pick(lower) || pick(stepUp) || pick(candidates));
+      ? (pickDiverse(lower) || pickDiverse(same) || pickDiverse(candidates))
+      : solidSeason
+        ? (pickDiverse(same) || pickDiverse(lower) || pickDiverse(stepUp) || pickDiverse(candidates))
+        : (pickDiverse(lower) || pickDiverse(same) || pickDiverse(candidates));
     if (!c) break;
-    if (!chosen.some(x => x.compId === c.compId && x.div === c.div && x.team.id === c.team.id)) chosen.push(c);
+    if (!chosen.some(x => x.compId === c.compId && x.div === c.div && x.team.id === c.team.id)) {
+      chosen.push(c);
+    }
   }
 
-  const reasonFor = (c) => {
+  const reasonFor = (c: any, clubPos: number, totalTeams: number) => {
     if (kind === 'fired') {
       return c.tier < currentTier
         ? '🛟 Proyecto de Rescate: El club busca un cambio de rumbo urgente y te confía su banquillo para salvar la categoría y relanzar tu carrera.'
         : '🛟 Oportunidad de Redención: La directiva apuesta por tu perfil para reconstruir el equipo y buscar la revancha deportiva tras tu salida.';
     }
-    if (kind === 'renewal') return c.tier > currentTier ? 'Salto de nivel al acabar contrato' : 'Oferta de mercado al acabar tu contrato';
-    return c.tier > currentTier
-      ? `${performance?.label || 'Gran temporada'}: te quieren para un proyecto mayor`
-      : performance?.label || 'Interés por tu trabajo';
+    if (wonMajorTitle) {
+      return c.tier > currentTier
+        ? '🏆 Tras proclamarte campeón, el club quiere tu mentalidad ganadora para liderar un proyecto de mayor exigencia.'
+        : '🏆 Tu reciente título disparó tu cartel en Europa: te ofrecen asumir el mando desde la pretemporada.';
+    }
+    if (isPromoted) {
+      return '🚀 Tu ascenso demostró capacidad para construir proyectos ganadores; la directiva te propone dar el salto.';
+    }
+    if (kind === 'renewal') {
+      return c.tier > currentTier
+        ? '✍️ Fin de contrato: su proyecto ambicioso busca darte el salto de categoría para el próximo ciclo.'
+        : '✍️ Fin de contrato: propuesta formal en el mercado de verano para iniciar un nuevo proyecto de 3 temporadas.';
+    }
+    if (c.tier > currentTier) {
+      return `${performance?.label || 'Gran temporada'}: la directiva te quiere para liderar un proyecto superior.`;
+    }
+    if (clubPos >= totalTeams - 3) {
+      return '🔥 El club cerró la campaña en zona delicada y confía en tu perfil para reconducir el proyecto.';
+    }
+    return c.compId !== career.compId
+      ? '🌍 Propuesta internacional: el club busca un nuevo técnico para su proyecto de temporada completa.'
+      : `${performance?.label || 'Campaña sólida'}: interés formal de la directiva para el próximo curso.`;
   };
 
   return chosen.slice(0, wanted).map(c => {
@@ -1110,7 +1219,7 @@ export const buildOffers = ({
         ? (c.tier <= 1 ? '🛟 Club de Rescate' : '🛟 Salvación y Reconstrucción')
         : (c.tier >= 4 ? 'Gigante Europeo' : c.tier >= 3 ? 'Club Dominante' : c.tier === 2 ? 'Media Tabla / Aspirante' : 'Proyecto Modesto'),
       seasons: CONTRACT_SEASONS,
-      reason: reasonFor(c),
+      reason: reasonFor(c, clubPos, totalTeams),
       weeksRemaining: 2,
       isRescue
     };
@@ -1782,7 +1891,7 @@ export const DEFAULT_CAREER = {
     promotions: 0
   },
   lastSimulationFeedback: null,
-  // Postulación activa en mercado (máximo 1 activa, 2 semanas en revisión a ciegas)
+  // Postulación activa en mercado (máximo 1 activa, 3 semanas en revisión a ciegas)
   activeApplication: null,
   applicationHistory: []
 };
@@ -1894,7 +2003,7 @@ export const resolveCareerApplicationAndOffers = (
   let newOffer: any = null;
 
   if (updatedActiveApp && updatedActiveApp.status === 'review') {
-    const remaining = (updatedActiveApp.weeksRemaining ?? 2) - 1;
+    const remaining = (updatedActiveApp.weeksRemaining ?? 3) - 1;
     if (remaining <= 0) {
       const expPos = expectedPosition(currentTeams, careerState?.teamId);
       const pos = currentPosition || expPos;
@@ -1942,7 +2051,7 @@ export const resolveCareerApplicationAndOffers = (
           requiredObjective: updatedActiveApp.requiredObjective || 'Cumplir los objetivos de la directiva',
           profile: updatedActiveApp.tier >= 4 ? 'Gigante de Primera' : updatedActiveApp.tier === 3 ? 'Top 6 / Europa' : 'Proyecto Deportivo',
           seasons: CONTRACT_SEASONS,
-          reason: 'Candidatura formal aceptada por la junta directiva tras 2 semanas de evaluación.',
+          reason: 'Candidatura formal aceptada por la junta directiva tras 3 semanas de evaluación.',
           fromApplication: true,
           weeksRemaining: 2
         };
