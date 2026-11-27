@@ -93,9 +93,10 @@ export const RumorsTicker: React.FC<RumorsTickerProps> = ({ rumors }) => {
           <div className="h-3.5 w-[1px] bg-white/15 shrink-0" />
 
           {/* CONTENEDOR DE TEXTO CORREDIZO Y LEGIBLE */}
-          <div
-            ref={containerRef}
-            className="relative flex-grow min-w-0 h-6 overflow-hidden flex items-center cursor-pointer"
+          <button
+            type="button"
+            ref={containerRef as any}
+            className="relative flex-grow min-w-0 h-7 overflow-hidden flex items-center text-left cursor-pointer touch-manipulation"
             onClick={() => setShowAllModal(true)}
             title="Toca para ver todos los rumores completos"
           >
@@ -119,24 +120,26 @@ export const RumorsTicker: React.FC<RumorsTickerProps> = ({ rumors }) => {
                 </span>
               </motion.div>
             </AnimatePresence>
-          </div>
+          </button>
 
           {/* CONTROLES INTERACTIVOS (PAUSA, ANTERIOR, SIGUIENTE, VER TODOS) */}
           <div className="flex items-center gap-1 shrink-0 bg-black/40 rounded-xl p-0.5 border border-white/5">
             <button
+              type="button"
               onClick={handlePrev}
-              className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 active:scale-95 transition-all"
+              className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 active:scale-95 transition-all"
               title="Rumor anterior"
             >
               <ChevronLeft size={13} />
             </button>
 
             <button
+              type="button"
               onClick={(e) => {
                 e.stopPropagation();
                 setIsPaused(p => !p);
               }}
-              className={`p-1 rounded-lg active:scale-95 transition-all ${
+              className={`p-1.5 rounded-lg active:scale-95 transition-all ${
                 isPaused ? 'text-amber-400 bg-amber-500/20' : 'text-slate-400 hover:text-white'
               }`}
               title={isPaused ? 'Reanudar lectura automática' : 'Pausar para leer con calma'}
@@ -145,8 +148,9 @@ export const RumorsTicker: React.FC<RumorsTickerProps> = ({ rumors }) => {
             </button>
 
             <button
+              type="button"
               onClick={handleNext}
-              className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 active:scale-95 transition-all"
+              className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 active:scale-95 transition-all"
               title="Siguiente rumor"
             >
               <ChevronRight size={13} />
@@ -155,8 +159,9 @@ export const RumorsTicker: React.FC<RumorsTickerProps> = ({ rumors }) => {
             <div className="h-3 w-[1px] bg-white/10 mx-0.5" />
 
             <button
+              type="button"
               onClick={() => setShowAllModal(true)}
-              className="px-1.5 py-1 rounded-lg text-amber-400 hover:text-amber-300 hover:bg-amber-500/15 text-[8px] font-black uppercase tracking-wider flex items-center gap-1 active:scale-95 transition-all"
+              className="px-2 py-1.5 rounded-lg text-amber-400 hover:text-amber-300 hover:bg-amber-500/15 text-[8px] font-black uppercase tracking-wider flex items-center gap-1 active:scale-95 transition-all"
               title="Ver lista completa de rumores"
             >
               <List size={12} />

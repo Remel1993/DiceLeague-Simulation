@@ -10,7 +10,12 @@ import {
   evaluateApplication,
   fireChance,
   buildOffers,
-  generateLeagueSchedule as careerGenerateLeagueSchedule
+  generateLeagueSchedule as careerGenerateLeagueSchedule,
+  resolveCupSummaryForTeam,
+  computeCareerSeasonEndSummary,
+  resolveSignedForSeasonOnOffer,
+  getTierDisplayName,
+  getEuropaLeagueScheduledWeeks
 } from './career';
 import {
   getLeagueMatchdayForWeek,
@@ -20,10 +25,12 @@ import {
   getTransferMarketWindow,
   getTransferMarketNotice,
   getWeekTransitionMilestone,
-  findNextPlayableWeek
+  findNextPlayableWeek,
+  EUROPA_LEAGUE_MATCH_WEEKS
 } from './seasonCalendar';
-import { buildCLPool, buildUELKnockout } from './knockoutEngine';
-import { LEAGUE_IDS, generateLeagueSchedule, pruneCompsForStorage } from './leagueEngine';
+import { buildCLPool, buildUELKnockout, getAutoFillData } from './knockoutEngine';
+import { sanitizeEuropaLeagueTeams } from './championsSanitizer';
+import { LEAGUE_IDS, generateLeagueSchedule, pruneCompsForStorage, sortStandings, computeLeagueNewSeason } from './leagueEngine';
 import { PRESETS } from './presets';
 
 const buildMockLeagues = () => {
@@ -346,5 +353,187 @@ test('deduplicated generateLeagueSchedule, pruneCompsForStorage and findNextPlay
   assert.equal(findNextPlayableWeek(2, { careerActive: true, careerPlaysCl: false }), 3);
   assert.equal(findNextPlayableWeek(41, { careerActive: true, careerDivisionFinished: true, careerPlaysCl: true }), 41);
   assert.equal(findNextPlayableWeek(41, { careerActive: true, careerDivisionFinished: true, careerPlaysCl: false, careerPlaysUel: false }), null);
+});
+
+test('sanitizeEuropaLeagueTeams and buildUELKnockout do not leak Season N UCL repescados into Season N+1 when club fails to qualify', () => {
+  const mockComps = buildMockLeagues();
+  // User club is 8th in L1 (outside Top 4 UCL and 5th-6th UEL)
+  const eighthPlaceClub = mockComps.L1.teams[7];
+  assert.ok(eighthPlaceClub?.name);
+
+  // Simulate fresh Season N+1 C1 (top 4 from each league, phase: 'groups', matchday: 0)
+  const clData: any = getAutoFillData('C1', mockComps);
+  const freshC1 = {
+    id: 'C1',
+    name: 'Champions League',
+    type: 'cup',
+    phase: 'groups',
+    matchday: 0,
+    teams: clData.teams,
+    groups: clData.groups
+  };
+
+  // Club finished 8th -> NOT in freshC1
+  assert.equal(freshC1.teams.some((t: any) => t.name === eighthPlaceClub.name), false);
+
+  // Building Season N+1 UEL with freshC1 must use 3.º Grupo X (UCL) placeholders, NOT prior-season clubs
+  const freshUel = buildUELKnockout({ ...mockComps, C1: freshC1 });
+  assert.equal(freshUel.teams.length, 24);
+  assert.equal(freshUel.teams.some((t: any) => t.name === eighthPlaceClub.name), false);
+  assert.ok(freshUel.teams.slice(16, 24).every((t: any) => t.isRepesca && t.isPlaceholder));
+
+  // Even if stale Season N repescados remained in localStorage, sanitizeEuropaLeagueTeams purges them while freshC1 is in groups
+  const pollutedUel = {
+    ...freshUel,
+    teams: [
+      ...freshUel.teams.slice(0, 16),
+      { ...eighthPlaceClub, id: 17, isRepesca: true, isPlaceholder: false },
+      ...freshUel.teams.slice(17, 24)
+    ]
+  };
+  const sanitized = sanitizeEuropaLeagueTeams(pollutedUel, freshC1);
+  assert.equal(sanitized.teams.some((t: any) => t.name === eighthPlaceClub.name), false);
+  assert.ok(sanitized.teams.slice(16, 24).every((t: any) => t.isPlaceholder === true));
+});
+
+test('sortStandings and computeLeagueNewSeason enforce canonical Pts -> DG -> GF -> Name tiebreakers', () => {
+  const teams = [
+    { id: 1, name: 'Beta FC', pts: 40, gf: 28, ga: 18, p: 20, w: 12, d: 4, l: 4, att: 3, opp: 3, def: 3 }, // DG +10, GF 28
+    { id: 2, name: 'Alpha FC', pts: 40, gf: 32, ga: 22, p: 20, w: 12, d: 4, l: 4, att: 3, opp: 3, def: 3 }, // DG +10, GF 32 -> higher GF
+    { id: 3, name: 'Gamma FC', pts: 40, gf: 32, ga: 22, p: 20, w: 12, d: 4, l: 4, att: 3, opp: 3, def: 3 }, // DG +10, GF 32 -> alphabetical after Alpha
+    { id: 4, name: 'Delta FC', pts: 40, gf: 35, ga: 20, p: 20, w: 12, d: 4, l: 4, att: 3, opp: 3, def: 3 }  // DG +15 -> first
+  ];
+  const sorted = sortStandings(teams);
+  assert.deepEqual(sorted.map((t) => t.name), ['Delta FC', 'Alpha FC', 'Gamma FC', 'Beta FC']);
+
+  const div1 = Array.from({ length: 8 }, (_, i) => ({
+    id: i + 1, name: `D1-${i + 1}`, pts: 30 - i * 3, gf: 20 - i, ga: 10 + i, p: 14, w: 9 - i, d: 3, l: 2 + i, att: 3, opp: 3, def: 3
+  }));
+  const div2 = Array.from({ length: 8 }, (_, i) => ({
+    id: 100 + i, name: `D2-${i + 1}`, pts: 28 - i * 3, gf: 19 - i, ga: 9 + i, p: 14, w: 8 - i, d: 4, l: 2 + i, att: 2, opp: 2, def: 2
+  }));
+  const ns = computeLeagueNewSeason({ type: 'league', teams: div1, teams2: div2 });
+  assert.ok(ns);
+  assert.equal(ns!.teams.length, 8);
+  assert.equal(ns!.teams2.length, 8);
+  assert.ok(ns!.teams.some((t: any) => t.name === 'D2-1'));
+  assert.ok(ns!.teams2.some((t: any) => t.name === 'D1-8'));
+  assert.ok(ns!.teams.every((t: any) => t.pts === 0 && t.p === 0));
+});
+
+test('computeCareerSeasonEndSummary and resolveSignedForSeasonOnOffer keep UEL qualification, trophies, and winter transfers consistent', () => {
+  const mockComps = buildMockLeagues();
+  // Club 5th in L1 qualifies for UEL (not CL)
+  const fifthClub = mockComps.L1.teams[4];
+  const career5th = {
+    active: true,
+    compId: 'L1',
+    div: 1,
+    teamId: fifthClub.id,
+    tier: 3,
+    pe: 20,
+    reputation: 55,
+    seasonStartReputation: 50,
+    startedSeason: 1,
+    contractStart: 1,
+    contractSeasons: 3,
+    badStreak: 0,
+    offers: []
+  };
+
+  const summary = computeCareerSeasonEndSummary({
+    career: career5th,
+    careerTeam: fifthClub,
+    comps: mockComps,
+    season: 1,
+    clInfo: null,
+    uelInfo: null,
+    fireRoll: 0.99
+  });
+  assert.ok(summary);
+  assert.equal(summary!.review.position, 5);
+  assert.equal(summary!.review.clQualified, false);
+  assert.equal(summary!.review.uelQualified, true);
+  assert.equal(summary!.review.fired, false);
+  assert.equal(summary!.seasonHistoryEntry.season, 1);
+  assert.equal(summary!.trophyDeltas.leagues, 0);
+
+  // League champion gets league trophy delta + CL qualification
+  const champClub = mockComps.L1.teams[0];
+  const champSummary = computeCareerSeasonEndSummary({
+    career: { ...career5th, teamId: champClub.id, tier: 4 },
+    careerTeam: champClub,
+    comps: mockComps,
+    season: 1,
+    clInfo: { champion: true, phase: 'Terminado', phaseLabel: 'Final', alive: true, eliminated: false },
+    uelInfo: null,
+    fireRoll: 0.99
+  });
+  assert.ok(champSummary);
+  assert.equal(champSummary!.review.clQualified, true);
+  assert.equal(champSummary!.review.uelQualified, false);
+  assert.equal(champSummary!.trophyDeltas.leagues, 1);
+  assert.equal(champSummary!.trophyDeltas.champions, 1);
+
+  const cupSummary = resolveCupSummaryForTeam({
+    phase: 'Terminado',
+    showWinner: true,
+    teams: [{ id: 1, name: champClub.name }, { id: 2, name: 'Rival FC' }],
+    bracket: { Final: [{ hId: 1, aId: 2, sh: 2, sa: 1 }] }
+  }, champClub.name, 'C1');
+  assert.equal(cupSummary?.champion, true);
+
+  // Winter transfer (week 22, mid-season) must NOT set signedForSeason = season
+  const winter = resolveSignedForSeasonOnOffer({
+    currentSeason: 2,
+    currentWeek: 22,
+    divisionFinished: false,
+    allLeaguesFinished: false,
+    isEndOfSeasonOffer: false,
+    prevSignedForSeason: 0
+  });
+  assert.equal(winter.signedForSeason, 0);
+  assert.equal(winter.contractStart, 3);
+  assert.equal(winter.transferredInSeason, 2);
+
+  // End-of-season transfer DOES lock signedForSeason = season
+  const endSeason = resolveSignedForSeasonOnOffer({
+    currentSeason: 2,
+    currentWeek: 42,
+    divisionFinished: true,
+    allLeaguesFinished: true,
+    isEndOfSeasonOffer: true,
+    prevSignedForSeason: 0
+  });
+  assert.equal(endSeason.signedForSeason, 2);
+  assert.equal(endSeason.contractStart, 3);
+
+  // Division 2 promotion records promotion trophy delta and seasonHistory entry
+  const div2Leader = mockComps.L1.teams2[0];
+  const div2Summary = computeCareerSeasonEndSummary({
+    career: { ...career5th, div: 2, teamId: div2Leader.id, tier: 1, signedForSeason: 0 },
+    careerTeam: div2Leader,
+    comps: mockComps,
+    season: 1,
+    clInfo: null,
+    uelInfo: null,
+    fireRoll: 0.99
+  });
+  assert.ok(div2Summary);
+  assert.equal(div2Summary!.review.promote, true);
+  assert.equal(div2Summary!.trophyDeltas.promotions, 1);
+  assert.equal(div2Summary!.seasonHistoryEntry.promoted, true);
+});
+
+test('getTierDisplayName adapts cleanly between 1st and 2nd division and UEL schedule matches calendar weeks', () => {
+  assert.equal(getTierDisplayName(1, 2), 'Fondo de Segunda');
+  assert.equal(getTierDisplayName(2, 2), 'Cima de Segunda');
+  assert.equal(getTierDisplayName(2, 1), 'Base de Primera');
+  assert.equal(getTierDisplayName(1, 1), 'Recién Ascendido');
+  assert.equal(getTierDisplayName(4, 1), 'Gigante de Primera');
+
+  const uelWeeks = getEuropaLeagueScheduledWeeks();
+  assert.equal(uelWeeks.length, EUROPA_LEAGUE_MATCH_WEEKS.length);
+  assert.deepEqual(uelWeeks.map(w => w.defaultWeek), EUROPA_LEAGUE_MATCH_WEEKS);
 });
 

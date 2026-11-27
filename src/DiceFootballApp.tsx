@@ -19,7 +19,8 @@ import {
   APP_ID, LEAGUE_IDS, SEASON_KEY, DEFAULT_SEASON_STATE, 
   divTotalRounds, leagueTotalRounds, divPendingAt, leaguePendingAt, 
   leagueSeasonOver, leagueProgressLabel, computeLeagueNewSeason, 
-  generateLeagueSchedule, buildStandingsSnapshot, isLeagueFinished, pruneCompsForStorage
+  generateLeagueSchedule, buildStandingsSnapshot, isLeagueFinished, pruneCompsForStorage,
+  sortStandings
 } from '@/lib/leagueEngine';
 import { 
   buildUELKnockout, buildCLPool, drawKnockoutGroups, 
@@ -63,7 +64,8 @@ import {
   evaluateApplication, fireChance, simMatchGoals, simPenaltyShootout,
   CL_PHASE_ORDER, UEL_PHASE_ORDER, roll1D6, getChampionsMatchKey,
   getEuropaLeagueMatchKey, repForMatch, peForResult,
-  getClSpots, normalizeCareerStats, accumulateCareerStats, resolveCareerApplicationAndOffers
+  getClSpots, normalizeCareerStats, accumulateCareerStats, resolveCareerApplicationAndOffers,
+  resolveCupSummaryForTeam, computeCareerSeasonEndSummary, resolveSignedForSeasonOnOffer
 } from '@/lib/career';
 import { registerTitle, registerTitles } from '@/lib/palmares';
 import { 
@@ -405,9 +407,9 @@ function DiceFootballApp() {
         const careerQualifiedName = (() => {
           if (!career.active || !career.teamId || career.div !== 1) return null;
           const comp = next[career.compId];
-          const table = [...(comp?.teams || [])].sort((a, b) => b.pts - a.pts || (b.gf - b.ga) - (a.gf - a.ga) || b.gf - a.gf);
+          const table = sortStandings(comp?.teams || []);
           const pos = table.findIndex(t => t.id === career.teamId) + 1;
-          const maxSpots = career.compId === 'L7' ? 8 : 4;
+          const maxSpots = getClSpots(career.compId);
           return pos > 0 && pos <= maxSpots ? table[pos - 1].name : null;
         })();
         const cl = getAutoFillData('C1', next, careerQualifiedName ? [careerQualifiedName] : []);
@@ -609,11 +611,7 @@ function DiceFootballApp() {
     if (career.active && career.teamId && career.compId && finishedLeaguesState[career.compId]) {
       const finishedComp = finishedLeaguesState[career.compId];
       if (career.div === 1 && Array.isArray(finishedComp.teams)) {
-        const sortedD1 = [...finishedComp.teams].sort((a: any, b: any) => 
-          (b.pts || 0) - (a.pts || 0) || 
-          ((b.gf || 0) - (b.ga || 0)) - ((a.gf || 0) - (a.ga || 0)) || 
-          (b.gf || 0) - (a.gf || 0)
-        );
+        const sortedD1 = sortStandings(finishedComp.teams);
         const pos = sortedD1.findIndex((t: any) => t.id === career.teamId || t.name === (careerTeam?.name || '')) + 1;
         if (pos >= 1 && pos <= getClSpots(career.compId)) {
           careerQualifiedCLName = careerTeam?.name || sortedD1[pos - 1]?.name || null;
@@ -673,6 +671,35 @@ function DiceFootballApp() {
       registerTitles(seasonTitles);
     }
 
+    // 3b. Si la temporada del modo carrera no había cerrado aún su balance (p.ej. salto directo desde el Hub), procesarlo antes de reiniciar tablas
+    const needsCareerSeasonSummary = Boolean(
+      career?.active &&
+      careerTeam &&
+      career.lastProcessedSeason !== seasonNow &&
+      career.signedForSeason !== seasonNow
+    );
+    const finalClSummary = needsCareerSeasonSummary
+      ? resolveCupSummaryForTeam(cl, careerTeam?.name, 'C1')
+      : null;
+    const finalUelSummary = needsCareerSeasonSummary
+      ? resolveCupSummaryForTeam(uel, careerTeam?.name, 'C3')
+      : null;
+    const seasonEndSummary = needsCareerSeasonSummary
+      ? computeCareerSeasonEndSummary({
+          career,
+          careerTeam,
+          comps: { ...finishedLeaguesState, C1: cl, C3: uel },
+          season: seasonNow,
+          clInfo: finalClSummary,
+          uelInfo: finalUelSummary
+        })
+      : null;
+
+    const leaguesForNewSeason =
+      seasonEndSummary?.review?.fired && (career.originalTeamStats || careerTeam)
+        ? restoreClubOriginalStatsInComps(finishedLeaguesState, career.originalTeamStats, careerTeam?.name)
+        : finishedLeaguesState;
+
     // 4. Actualizar estado de las competiciones en un único commit atómico
     setComps(prev => {
       const next = { ...prev };
@@ -703,9 +730,9 @@ function DiceFootballApp() {
         next['C1'] = { ...defaults['C1'], season: seasonNow + 1, sourceSeason: seasonNow, championsHistory: clPrevHist };
       }
 
-      // UEFA Europa League (C3) TOMADA EXCLUSIVAMENTE de la misma temporada finalizada
+      // UEFA Europa League (C3) TOMADA EXCLUSIVAMENTE de la misma temporada finalizada (con C1 ya reiniciada)
       const uelPrevHist = prev['C3']?.championsHistory || [];
-      const uelNew = getAutoFillData('C3', finishedLeaguesState, careerQualifiedUELName ? [careerQualifiedUELName] : []);
+      const uelNew = getAutoFillData('C3', { ...finishedLeaguesState, C1: next['C1'] }, careerQualifiedUELName ? [careerQualifiedUELName] : []);
       if (uelNew) {
         const mine = careerQualifiedUELName ? (uelNew.teams || []).find((t: any) => t.name === careerQualifiedUELName) : null;
         next['C3'] = {
@@ -728,7 +755,7 @@ function DiceFootballApp() {
 
       // Avanzar las ligas a la nueva temporada (reseteo y ascensos/descensos)
       LEAGUE_IDS.forEach(id => {
-        const c = finishedLeaguesState[id];
+        const c = leaguesForNewSeason[id];
         if (!c) return;
         const ns = computeLeagueNewSeason(c) || {};
         const prevSnapshot = buildStandingsSnapshot(c.teams);
@@ -751,91 +778,62 @@ function DiceFootballApp() {
       return next;
     });
 
-    let endSeasonFallbackOffers: any[] = [];
-    if (career?.active && careerTeam && career.signedForSeason !== seasonNow && (!career.offers || career.offers.length === 0)) {
-      const finishedComp = finishedLeaguesState[career.compId];
-      const divTeams = finishedComp ? (career.div === 2 ? finishedComp.teams2 : finishedComp.teams) || [] : [];
-      const sortedDiv = [...divTeams].sort((a: any, b: any) =>
-        (b.pts || 0) - (a.pts || 0) ||
-        ((b.gf || 0) - (b.ga || 0)) - ((a.gf || 0) - (a.ga || 0)) ||
-        (b.gf || 0) - (a.gf || 0)
-      );
-      const posIdx = sortedDiv.findIndex((t: any) => t.id === career.teamId || t.name === careerTeam.name);
-      const pos = posIdx >= 0 ? posIdx + 1 : sortedDiv.length || 10;
-      const expPos = expectedPosition(divTeams, career.teamId);
-      const perf = readPerformance(pos, expPos);
-      const cStart = career.contractStart || career.startedSeason || seasonNow;
-      const sServed = seasonNow - cStart + 1;
-      const cEnd = !career.fired && sServed >= (career.contractSeasons || CONTRACT_SEASONS);
-      const leagueNames = Object.fromEntries(LEAGUE_IDS.map(id => [id, finishedLeaguesState[id]?.name || comps[id]?.name]));
-      const fTeam = posIdx >= 0 ? sortedDiv[posIdx] : careerTeam;
-      const objItems = seasonObjectives({
-        tier: career.tier || 1,
-        div: career.div,
-        position: pos,
-        expected: expPos,
-        wins: fTeam?.w || 0,
-        draws: fTeam?.d || 0,
-        played: fTeam?.p || 0,
-        totalRounds: Math.max(0, ((divTeams.length || 20) - 1) * 2),
-        reputation: career.reputation || 10,
-        pe: career.pe || 0,
-        career,
-        total: divTeams.length || 20,
-        clQualified: !!careerClInfo,
-        clPhase: careerClInfo?.phase,
-        clChampion: !!careerClInfo?.champion,
-        clEliminated: !!careerClInfo?.eliminated,
-        uelQualified: !!careerUelInfo && !careerUelInfo.notQualified,
-        uelPhase: careerUelInfo?.phase,
-        uelChampion: !!careerUelInfo?.champion,
-        uelEliminated: !!careerUelInfo?.eliminated
-      });
-      const metCount = objItems.filter((o: any) => !o.extra && o.done).length;
-      endSeasonFallbackOffers = buildOffers({
-        comps: finishedLeaguesState,
-        career,
-        performance: perf,
-        reputation: clampRep(career.reputation || 10),
-        season: seasonNow,
-        leagueNames,
-        kind: career.fired ? 'fired' : cEnd ? 'renewal' : 'performance',
-        objectivesMet: metCount,
-        isSeasonEnd: true,
-        isChampion: pos === 1,
-        isPromoted: career.div === 2 && pos <= 3,
-        clChampion: !!careerClInfo?.champion,
-        uelChampion: !!careerUelInfo?.champion
-      });
-    }
-
+    setCareerReview(null);
     setSeasonState({ season: seasonNow + 1, globalMatchday: 1, currentWeek: 1, phase: 'leagues' });
     notifyWeekEntry(1);
     setCareer(c => {
       if (!c.active) return c;
       let updatedDiv = c.div;
       let wonPromotion = false;
+      let movedClubForTier: any = null;
       const leagueComp = finishedLeaguesState[c.compId];
       if (leagueComp && leagueComp.type === 'league') {
-        const sorted1 = [...(leagueComp.teams || [])].sort((a, b) => b.pts - a.pts || (b.gf - b.ga) - (a.gf - a.ga));
-        const sorted2 = [...(leagueComp.teams2 || [])].sort((a, b) => b.pts - a.pts || (b.gf - b.ga) - (a.gf - a.ga));
-        if (c.div === 2 && sorted2.slice(0, 3).some(t => t.id === c.teamId || t.name === (careerTeam?.name || ''))) {
+        const sorted1 = sortStandings(leagueComp.teams || []);
+        const sorted2 = sortStandings(leagueComp.teams2 || []);
+        const promoMatch = sorted2.slice(0, 3).find((t: any) => t.id === c.teamId || t.name === (careerTeam?.name || ''));
+        const relegMatch = sorted1.slice(-3).find((t: any) => t.id === c.teamId || t.name === (careerTeam?.name || ''));
+        if (c.div === 2 && promoMatch) {
           updatedDiv = 1;
           wonPromotion = true;
-        } else if (c.div === 1 && sorted1.slice(-3).some(t => t.id === c.teamId || t.name === (careerTeam?.name || ''))) {
+          movedClubForTier = promoMatch;
+        } else if (c.div === 1 && relegMatch) {
           updatedDiv = 2;
+          movedClubForTier = relegMatch;
         }
       }
+      const alreadyProcessedSeason = c.lastProcessedSeason === seasonNow;
       const alreadyCountedPromotion = Boolean(
-        c.lastProcessedSeason === seasonNow &&
+        alreadyProcessedSeason &&
         (c.seasonHistory || []).some((h: any) => h.season === seasonNow && h.promoted)
       );
+      const summaryApplied = Boolean(seasonEndSummary && !alreadyProcessedSeason && c.signedForSeason !== seasonNow);
+      const summaryReview = summaryApplied ? seasonEndSummary!.review : null;
+      const resolvedRep = summaryReview ? summaryReview.repAfter : clampRep(c.reputation || 10);
+      const baseTier = summaryReview ? summaryReview.newTier : (c.tier || 1);
+      const syncedTier = wonPromotion
+        ? Math.min(4, Math.max(baseTier, movedClubForTier ? tierOf(movedClubForTier) : 2))
+        : (updatedDiv === 2 && c.div === 1 ? Math.min(2, movedClubForTier ? tierOf(movedClubForTier) : 2) : baseTier);
+      const nextPe = summaryReview
+        ? (summaryReview.fired ? 0 : capPE((c.pe || 0) + summaryReview.peGain, seasonEndSummary!.resolvedTeam, syncedTier))
+        : (c.pe || 0);
       const shouldKeepOrFillOffers = (c.offers && c.offers.length > 0)
         ? c.offers
-        : (c.signedForSeason !== seasonNow ? endSeasonFallbackOffers : []);
+        : (summaryReview ? summaryReview.offers : []);
+      const nextHistory = summaryApplied && seasonEndSummary?.seasonHistoryEntry
+        ? [
+            seasonEndSummary.seasonHistoryEntry,
+            ...(c.seasonHistory || []).filter((h: any) => h.season !== seasonNow)
+          ]
+        : (c.seasonHistory || []);
+
       return {
         ...c,
         div: updatedDiv,
+        tier: syncedTier,
+        reputation: resolvedRep,
+        pe: nextPe,
+        fired: summaryReview ? summaryReview.fired : c.fired,
+        badStreak: summaryReview ? summaryReview.badStreak : c.badStreak,
         clQualified: Boolean(careerQualifiedCLName),
         clQualifiedFor: careerQualifiedCLName ? seasonNow + 1 : null,
         uelQualified: Boolean(careerQualifiedUELName),
@@ -843,12 +841,19 @@ function DiceFootballApp() {
         clChampion: false,
         uelChampion: false,
         signingBonus: 0,
-        seasonStartReputation: clampRep(c.reputation || 10),
+        seasonStartReputation: resolvedRep,
         offers: shouldKeepOrFillOffers,
-        lastProcessedSeason: c.lastProcessedSeason || seasonNow,
+        lastProcessedSeason: summaryApplied ? seasonNow : (c.lastProcessedSeason || seasonNow),
+        seasonHistory: nextHistory,
         trophies: {
-          ...c.trophies,
-          promotions: (c.trophies?.promotions || 0) + (wonPromotion && !alreadyCountedPromotion ? 1 : 0)
+          leagues: (c.trophies?.leagues || 0) + (summaryApplied ? seasonEndSummary!.trophyDeltas.leagues : 0),
+          champions: (c.trophies?.champions || 0) + (summaryApplied ? seasonEndSummary!.trophyDeltas.champions : 0),
+          uel: (c.trophies?.uel || 0) + (summaryApplied ? seasonEndSummary!.trophyDeltas.uel : 0),
+          promotions: (c.trophies?.promotions || 0) + (
+            summaryApplied
+              ? (wonPromotion || seasonEndSummary!.trophyDeltas.promotions > 0 ? 1 : 0)
+              : (wonPromotion && !alreadyCountedPromotion ? 1 : 0)
+          )
         },
         completedOfficeWeeks: [],
         trainedMatchday: -1,
@@ -899,7 +904,7 @@ function DiceFootballApp() {
     let winner = customWinner;
     if (!winner && Array.isArray(t) && t.length > 0) {
       if (comp.type === 'league') {
-        winner = [...t].sort((a, b) => (b.pts || 0) - (a.pts || 0) || ((b.gf || 0) - (b.ga || 0)) - ((a.gf || 0) - (a.ga || 0)))[0];
+        winner = sortStandings(t)[0];
       } else {
         const final = comp.bracket?.Final?.[0] || comp.bracket?.Final;
         if (final && final.sh !== null && final.sh !== undefined) {
@@ -1457,7 +1462,7 @@ function DiceFootballApp() {
   const careerMd = careerComp?.[careerMdKey] || 0;
   const careerSchedule = useMemo(() => generateLeagueSchedule(careerTeams), [careerTeams]);
   const careerStandings = useMemo(
-    () => [...careerTeams].sort((a, b) => b.pts - a.pts || (b.gf - b.ga) - (a.gf - a.ga) || b.gf - a.gf),
+    () => sortStandings(careerTeams),
     [careerTeams]
   );
   const careerPosition = careerStandings.findIndex(t => t.id === career.teamId) + 1;
@@ -1478,7 +1483,7 @@ function DiceFootballApp() {
     const playedAny = (miscelanea?.matchday2 || 0) > 0 || pool.some(t => (t.p || 0) > 0);
     let list;
     if (playedAny) {
-      const standings = [...pool].sort((a, b) => (b.pts || 0) - (a.pts || 0) || ((b.gf || 0) - (b.ga || 0)) - ((a.gf || 0) - (a.ga || 0)) || (b.gf || 0) - (a.gf || 0));
+      const standings = sortStandings(pool);
       list = standings.slice(Math.max(0, standings.length - 5));
     } else {
       list = worstTeams(pool, 5);
@@ -1797,7 +1802,7 @@ function DiceFootballApp() {
       startedSeason: 1,
       contractStart: 1,
       contractSeasons: 2,
-      signedForSeason: 1,
+      signedForSeason: 0,
       lastProcessedSeason: 0,
       medicalImmunityWeeks: 0,
       trainedMatchday: -1,
@@ -1875,7 +1880,7 @@ function DiceFootballApp() {
       firstTeamId: c.firstTeamId || teamId,
       firstTeamCompId: c.firstTeamCompId || CAREER_LEAGUE_ID,
       firstTeamDiv: c.firstTeamDiv || CAREER_DIV,
-      signedForSeason: seasonState.season || 1,
+      signedForSeason: 0,
       lastProcessedSeason: c.lastProcessedSeason || 0,
       medicalImmunityWeeks: 0,
       trainedMatchday: -1,
@@ -2140,7 +2145,7 @@ function DiceFootballApp() {
     // Posición antes del partido
     const currentComp = comps[compId];
     const currentTeams = currentComp ? (career.div === 2 ? currentComp.teams2 : currentComp.teams) || [] : [];
-    const sortedBefore = [...currentTeams].sort((a, b) => b.pts - a.pts || (b.gf - b.ga) - (a.gf - a.ga) || b.gf - a.gf);
+    const sortedBefore = sortStandings(currentTeams);
     const posBeforeIdx = sortedBefore.findIndex(t => t.id === career.teamId);
     const posBefore = posBeforeIdx >= 0 ? posBeforeIdx + 1 : 1;
 
@@ -2181,7 +2186,7 @@ function DiceFootballApp() {
       };
     });
 
-    const sortedAfter = [...updatedTeams].sort((a, b) => b.pts - a.pts || (b.gf - b.ga) - (a.gf - a.ga) || b.gf - a.gf);
+    const sortedAfter = sortStandings(updatedTeams);
     const posAfterIdx = sortedAfter.findIndex(t => t.id === career.teamId);
     const posAfter = posAfterIdx >= 0 ? posAfterIdx + 1 : posBefore;
 
@@ -2797,7 +2802,7 @@ function DiceFootballApp() {
       // Posición previa y posterior calculada de forma consistente y sincrónica
       const currentComp = comps[career.compId];
       const currentTeams = currentComp ? (career.div === 2 ? currentComp.teams2 : currentComp.teams) || [] : [];
-      const sortedBefore = [...currentTeams].sort((a, b) => b.pts - a.pts || (b.gf - b.ga) - (a.gf - a.ga) || b.gf - a.gf);
+      const sortedBefore = sortStandings(currentTeams);
       const posBeforeIdx = sortedBefore.findIndex(t => t.id === career.teamId);
       const leaguePosBefore = posBeforeIdx >= 0 ? posBeforeIdx + 1 : 1;
 
@@ -2834,7 +2839,7 @@ function DiceFootballApp() {
         };
       });
 
-      const sortedAfter = [...managerUpdatedTeams].sort((a, b) => b.pts - a.pts || (b.gf - b.ga) - (a.gf - a.ga) || b.gf - a.gf);
+      const sortedAfter = sortStandings(managerUpdatedTeams);
       const posAfterIdx = sortedAfter.findIndex(t => t.id === career.teamId);
       const leaguePosAfter = posAfterIdx >= 0 ? posAfterIdx + 1 : leaguePosBefore;
 
@@ -3486,6 +3491,106 @@ function DiceFootballApp() {
       }
     }
 
+    if (
+      !targetWk &&
+      career?.active &&
+      careerDivisionFinished &&
+      !isCareerAliveInC1 &&
+      !isCareerAliveInC3 &&
+      currentWk < 43
+    ) {
+      // El club ya terminó toda competición doméstica y europea esta temporada:
+      // cerramos el resto de torneos del curso para evitar semanas vacías y habilitar la Temporada N+1.
+      let clWinnerToArchive: any = null;
+      let finishedClComp: any = null;
+      let uelWinnerToArchive: any = null;
+      let finishedUelComp: any = null;
+
+      setComps(prev => {
+        const next = { ...prev };
+        LEAGUE_IDS.forEach(id => {
+          const comp = next[id];
+          if (!comp || comp.type !== 'league') return;
+          if (!leagueSeasonOver(comp)) {
+            let upd = { ...comp };
+            const finishDiv = (teamsKey: string, mdKey: string, histKey: string, winKey: string, isDiv2?: boolean) => {
+              let guard = 0;
+              const total = divTotalRounds(upd[teamsKey]);
+              while ((upd[mdKey] || 0) < total && guard++ < 80) {
+                const prevMd = upd[mdKey] || 0;
+                const res = simulateDivisionMatchday(upd[teamsKey], upd[mdKey] || 0, upd[histKey] || [], id, isDiv2);
+                if (!res || res.nextMatchday === prevMd) break;
+                upd = {
+                  ...upd,
+                  [teamsKey]: res.updatedTeams,
+                  [mdKey]: res.nextMatchday,
+                  [histKey]: res.newHistory,
+                  [winKey]: res.isFinished ? true : upd[winKey]
+                };
+                if (res.isFinished) break;
+              }
+            };
+            finishDiv('teams', 'matchday', 'history', 'showWinner', false);
+            finishDiv('teams2', 'matchday2', 'history2', 'showWinner2', true);
+            upd.previousStandings = buildStandingsSnapshot(upd.teams) || upd.previousStandings || null;
+            upd.previousStandings2 = buildStandingsSnapshot(upd.teams2) || upd.previousStandings2 || null;
+            next[id] = upd;
+          }
+        });
+
+        let c1 = next['C1'];
+        if (!c1 || !c1.teams || c1.teams.length === 0) {
+          const autoData = getAutoFillData('C1', next);
+          if (autoData) c1 = { ...next['C1'], ...autoData, id: 'C1', name: 'Champions League', type: 'cup' };
+        }
+        if (c1 && c1.teams && c1.teams.length > 0 && !c1.showWinner && c1.phase !== 'Terminado') {
+          const finishedC1 = simulateEntireCupToFinish(c1, 'C1');
+          const final = finishedC1.bracket?.Final?.[0] || finishedC1.bracket?.Final;
+          if (final && final.sh !== null && final.sh !== undefined) {
+            const winId = (final.sh > final.sa) ? final.hId : (final.sa > final.sh) ? final.aId : (((final.penH || 0) > (final.penA || 0)) ? final.hId : final.aId);
+            clWinnerToArchive = finishedC1.teams?.find((t: any) => t.id === winId);
+            finishedClComp = finishedC1;
+          }
+          next['C1'] = finishedC1;
+        }
+
+        let c3 = next['C3'];
+        if (!c3 || !c3.teams || c3.teams.length === 0) {
+          const autoData = getAutoFillData('C3', next);
+          if (autoData) c3 = { ...next['C3'], ...autoData, id: 'C3', name: 'UEFA Europa League', type: 'cup' };
+        }
+        if (next['C1'] && Array.isArray(next['C1'].groups) && c3) {
+          c3 = syncChampionsRepescadosToUEL(next['C1'], c3);
+        }
+        if (c3 && c3.teams && c3.teams.length > 0 && !c3.showWinner && c3.phase !== 'Terminado') {
+          const finishedC3 = simulateEntireCupToFinish(c3, 'C3', next['C1']);
+          const final = finishedC3.bracket?.Final?.[0] || finishedC3.bracket?.Final;
+          if (final && final.sh !== null && final.sh !== undefined) {
+            const winId = (final.sh > final.sa) ? final.hId : (final.sa > final.sh) ? final.aId : (((final.penH || 0) > (final.penA || 0)) ? final.hId : final.aId);
+            uelWinnerToArchive = finishedC3.teams?.find((t: any) => t.id === winId);
+            finishedUelComp = finishedC3;
+          }
+          next['C3'] = finishedC3;
+        }
+        return next;
+      });
+
+      if (clWinnerToArchive && finishedClComp) {
+        archiveCompetition('C1', 1, clWinnerToArchive, finishedClComp, true);
+      }
+      if (uelWinnerToArchive && finishedUelComp) {
+        archiveCompetition('C3', 1, uelWinnerToArchive, finishedUelComp, true);
+      }
+      setMilestoneToast(null);
+      setSeasonState(s => ({
+        ...s,
+        currentWeek: 43,
+        globalMatchday: 38,
+        phase: 'completed'
+      }));
+      return;
+    }
+
     simulateSeasonWeek();
   };
 
@@ -3680,6 +3785,21 @@ function DiceFootballApp() {
     };
   }, [uelComp, careerUelTeam, careerUelAlive, careerUelWinnerId, seasonState.season]);
 
+  const isCareerAliveInC1 = Boolean(
+    career?.active &&
+    careerClInfo?.alive &&
+    !careerClInfo?.champion &&
+    !comps['C1']?.showWinner &&
+    comps['C1']?.phase !== 'Terminado'
+  );
+  const isCareerAliveInC3 = Boolean(
+    career?.active &&
+    careerUelInfo?.alive &&
+    !careerUelInfo?.champion &&
+    !comps['C3']?.showWinner &&
+    comps['C3']?.phase !== 'Terminado'
+  );
+
   // Guardián reactivo: garantiza sincronización absoluta de competiciones europeas (C1 y C3)
   // con el equipo que el mánager entrena en todo momento, evitando mostrar datos del club anterior al cambiar de contrato
   useEffect(() => {
@@ -3766,10 +3886,10 @@ function DiceFootballApp() {
         if (!career.active || !career.teamId || career.div !== 1) return null;
         if (career.clQualified) return careerTeam?.name || null;
         const comp = next[career.compId];
-        const table = [...(comp?.teams || [])].sort((a, b) => b.pts - a.pts || (b.gf - b.ga) - (a.gf - a.ga) || b.gf - a.gf);
+        const table = sortStandings(comp?.teams || []);
         const pos = table.findIndex(t => t.id === career.teamId) + 1;
         const maxSpots = getClSpots(career.compId);
-        return (pos > 0 && pos <= maxSpots) || (career.tier >= 4) ? (careerTeam?.name || null) : null;
+        return (pos > 0 && pos <= maxSpots) ? (careerTeam?.name || null) : null;
       })();
 
       const cl = getAutoFillData('C1', next, careerQualifiedName ? [careerQualifiedName] : []);
@@ -3792,8 +3912,8 @@ function DiceFootballApp() {
       return next;
     });
 
-    if (career.active && career.tier >= 3) {
-      setCareer(c => ({ ...c, clSeason: seasonNow, clQualified: true }));
+    if (career.active) {
+      setCareer(c => ({ ...c, clSeason: seasonNow }));
     }
   };
 
@@ -3832,11 +3952,7 @@ function DiceFootballApp() {
       const userTeamId = c1.careerTeamId;
       const userGroup = c1.groups?.find((g: any) => g.teamIds?.includes(userTeamId));
       if (userGroup) {
-        const groupTeams = (c1.teams || []).filter((t: any) => userGroup.teamIds?.includes(t.id)).sort((a: any, b: any) =>
-          (b.pts || 0) - (a.pts || 0) ||
-          ((b.gf || 0) - (b.ga || 0)) - ((a.gf || 0) - (a.ga || 0)) ||
-          (b.gf || 0) - (a.gf || 0)
-        );
+        const groupTeams = sortStandings((c1.teams || []).filter((t: any) => userGroup.teamIds?.includes(t.id)));
         const userPos = groupTeams.findIndex((t: any) => t.id === userTeamId);
         if (userPos === 2) {
           setCareer(c => ({ ...c, clQualified: false, uelQualified: true }));
@@ -3910,7 +4026,7 @@ function DiceFootballApp() {
       const careerQualifiedName = (() => {
         if (!career.active || !career.teamId || career.div !== 1) return null;
         const comp = next[career.compId];
-        const table = [...(comp?.teams || [])].sort((a, b) => b.pts - a.pts || (b.gf - b.ga) - (a.gf - a.ga) || b.gf - a.gf);
+        const table = sortStandings(comp?.teams || []);
         const pos = table.findIndex(t => t.id === career.teamId) + 1;
         const maxSpots = getClSpots(career.compId);
         return pos > 0 && pos <= maxSpots ? table[pos - 1].name : null;
@@ -3930,7 +4046,7 @@ function DiceFootballApp() {
       return next;
     });
 
-    setCareer(c => (c.active ? { ...c, clSeason: seasonNow, clQualified: true } : c));
+    setCareer(c => (c.active ? { ...c, clSeason: seasonNow } : c));
     setSeasonState(s => ({ ...s, phase: 'champions', globalMatchday: 38 }));
     setActiveCompId('C1');
     setCompView('main');
@@ -3957,9 +4073,9 @@ function DiceFootballApp() {
         if (!career.active || !career.teamId || career.div !== 1) return null;
         if (career.clQualified) return careerTeam?.name || null;
         const comp = comps[career.compId];
-        const table = [...(comp?.teams || [])].sort((a, b) => b.pts - a.pts || (b.gf - b.ga) - (a.gf - a.ga) || b.gf - a.gf);
+        const table = sortStandings(comp?.teams || []);
         const pos = table.findIndex(t => t.id === career.teamId) + 1;
-        return (pos > 0 && pos <= getClSpots(career.compId)) || (career.tier >= 4) ? (careerTeam?.name || null) : null;
+        return (pos > 0 && pos <= getClSpots(career.compId)) ? (careerTeam?.name || null) : null;
       })();
       const cl = getAutoFillData('C1', comps, careerQualifiedName ? [careerQualifiedName] : []);
       if (cl) {
@@ -4452,9 +4568,9 @@ function DiceFootballApp() {
         if (!career.active || !career.teamId || career.div !== 1) return null;
         if (career.clQualified) return careerTeam?.name || null;
         const comp = comps[career.compId];
-        const table = [...(comp?.teams || [])].sort((a, b) => b.pts - a.pts || (b.gf - b.ga) - (a.gf - a.ga) || b.gf - a.gf);
+        const table = sortStandings(comp?.teams || []);
         const pos = table.findIndex(t => t.id === career.teamId) + 1;
-        return (pos > 0 && pos <= getClSpots(career.compId)) || (career.tier >= 4) ? (careerTeam?.name || null) : null;
+        return (pos > 0 && pos <= getClSpots(career.compId)) ? (careerTeam?.name || null) : null;
       })();
       const cl = getAutoFillData('C1', comps, careerQualifiedName ? [careerQualifiedName] : []);
       if (cl) {
@@ -5389,10 +5505,10 @@ function DiceFootballApp() {
           if (!career.active || !career.teamId || career.div !== 1) return null;
           if (career.clQualified) return careerTeam?.name || null;
           const comp = next[career.compId];
-          const table = [...(comp?.teams || [])].sort((a, b) => b.pts - a.pts || (b.gf - b.ga) - (a.gf - a.ga) || b.gf - a.gf);
+          const table = sortStandings(comp?.teams || []);
           const pos = table.findIndex(t => t.id === career.teamId) + 1;
           const maxSpots = getClSpots(career.compId);
-          return (pos > 0 && pos <= maxSpots) || (career.tier >= 4) ? (careerTeam?.name || null) : null;
+          return (pos > 0 && pos <= maxSpots) ? (careerTeam?.name || null) : null;
         })();
 
         const cl = getAutoFillData('C1', next, careerQualifiedName ? [careerQualifiedName] : []);
@@ -5457,128 +5573,21 @@ function DiceFootballApp() {
 
 
   // Balance de temporada: objetivos, reputación, PE, contrato y mercado de entrenadores
-  const buildCareerReview = () => {
+  const buildCareerReviewSummary = (compsOverride?: Record<string, any>) => {
     if (!careerTeam) return null;
     const season = seasonState.season || 1;
-    const position = careerPosition || careerTeams.length;
-    const expected = expectedPosition(careerTeams, career.teamId);
-    const performance = readPerformance(position, expected);
-    const objective = objectiveFor(career.tier || 1, position);
-
-    const isDroppedToUel = Boolean(
-      careerClInfo?.eliminated &&
-      careerUelInfo &&
-      !careerUelInfo.notQualified
-    );
-
-    // ¿Cumplió los objetivos de temporada? (los tres objetivos base del club + objetivo continental)
-    const objectiveItems = seasonObjectives({
-      tier: career.tier || 1, div: career.div, position, expected,
-      wins: careerTeam.w || 0, draws: careerTeam.d || 0, played: careerTeam.p || 0,
-      totalRounds: careerSchedule.length, reputation: career.reputation,
-      pe: career.pe || 0, career,
-      total: careerTeams.length,
-      clQualified: !!careerClInfo, clPhase: careerClInfo?.phase,
-      clChampion: !!careerClInfo?.champion, clEliminated: !!careerClInfo?.eliminated,
-      uelQualified: !!careerUelInfo && !careerUelInfo.notQualified,
-      uelPhase: careerUelInfo?.phase,
-      uelChampion: !!careerUelInfo?.champion,
-      uelEliminated: !!careerUelInfo?.eliminated,
-      droppedToUel: isDroppedToUel
+    return computeCareerSeasonEndSummary({
+      career,
+      careerTeam,
+      comps: compsOverride || comps,
+      season,
+      clInfo: careerClInfo,
+      uelInfo: careerUelInfo
     });
-    const coreObjectives = objectiveItems.filter((o: any) => !o.extra);
-    const objectivesMet = coreObjectives.filter(o => o.done).length;
+  };
 
-    // Recorrido continental de ESTA temporada (Champions League / Europa League)
-    const clRep = clProgressRep({
-      champion: !!careerClInfo?.champion,
-      phaseReached: careerClInfo?.phase,
-      played: !!careerClInfo
-    });
-    const uelRep = uelProgressRep({
-      champion: !!careerUelInfo?.champion,
-      phaseReached: careerUelInfo?.phase,
-      played: !!careerUelInfo && !careerUelInfo.notQualified
-    });
-    const continentalRep = isDroppedToUel ? Math.max(clRep, uelRep) : (clRep + uelRep);
-    const clResult = careerClInfo && !isDroppedToUel
-      ? (careerClInfo.champion
-        ? '🏆 Campeón de la Champions'
-        : careerClInfo.eliminated
-          ? `Champions: eliminado en ${careerClInfo.phaseLabel}`
-          : `Champions: ${careerClInfo.phaseLabel}`)
-      : careerUelInfo && !careerUelInfo.notQualified
-        ? (careerUelInfo.champion
-          ? '🏆 Campeón de la Europa League'
-          : careerUelInfo.eliminated
-            ? `Europa League: eliminado en ${uelPhaseLabel(careerUelInfo.phase)}`
-            : `Europa League: ${uelPhaseLabel(careerUelInfo.phase)}`)
-        : null;
-
-    // Despido: más duro cuanto peor fue la temporada y la racha previa
-    const chance = fireChance({
-      objective, score: performance.score, objectivesMet,
-      badStreak: career.badStreak || 0, tier: career.tier || 1
-    });
-    const fired = chance >= 1 || (chance > 0 && Math.random() < chance);
-
-    let repDelta = Math.round((objective.rep + performance.score * 2 + continentalRep) * 10) / 10;
-    
-    // Reajuste de Final de Temporada (Especificación Técnica Élite):
-    // Si el mánager tiene 90+ de reputación y no cumple el objetivo principal del club,
-    // se aplica una deducción automática de -5 puntos de reputación por incumplimiento de expectativa de élite.
-    if ((career.reputation || 0) >= 90 && (objectivesMet === 0 || position > expected)) {
-      repDelta -= 5;
-    }
-
-    if (fired) repDelta -= 8; // el despido pesa en tu nombre
-    const repAfter = clampRep(career.reputation + repDelta);
-    const newTier = objective.promote ? Math.min(4, (career.tier || 1) + 1) : (career.tier || 1);
-    const maxed = isSquadMaxed(careerTeam, career.tier || 1);
-    // Contrato: máximo CONTRACT_SEASONS temporadas aunque todo vaya bien
-    const contractStart = career.contractStart || career.startedSeason || season;
-    const seasonsServed = season - contractStart + 1;
-    const contractEnd = !fired && seasonsServed >= (career.contractSeasons || CONTRACT_SEASONS);
-    // Clasificación europea para la próxima Champions global (Top 4 por liga)
-    const maxClSpots = getClSpots(career.compId);
-    const clQualified = career.div === 1 && position <= maxClSpots;
-    const badSeason = objectivesMet === 0 || performance.score <= -2;
-    const badStreak = badSeason ? (career.badStreak || 0) + 1 : 0;
-
-    const kind = fired ? 'fired' : contractEnd ? 'renewal' : 'performance';
-    const leagueNames = Object.fromEntries(LEAGUE_IDS.map(id => [id, comps[id]?.name]));
-    // Las ofertas de fin de temporada siguen la lógica FIFA: escaladas por reputación, títulos y objetivos.
-    const offers = (career.lastProcessedSeason === season && career.offers && career.offers.length > 0)
-      ? career.offers
-      : buildOffers({
-          comps,
-          career,
-          performance,
-          reputation: repAfter,
-          season,
-          leagueNames,
-          kind,
-          objectivesMet,
-          isSeasonEnd: true,
-          isChampion: position === 1,
-          isPromoted: career.div === 2 && position <= 3,
-          clChampion: !!careerClInfo?.champion,
-          uelChampion: !!careerUelInfo?.champion
-        });
-
-    // Los PE ganados nunca exceden lo que aún puede mejorarse en el club
-    const peRoom = Math.max(0, remainingUpgradeCost(careerTeam, newTier) - (career.pe || 0));
-    const peGain = maxed ? 0 : Math.min(objective.pe, peRoom);
-
-    return {
-      season, teamName: careerTeam.name, compName: careerComp?.name, position, expected,
-      performance: performance.label, note: objective.note,
-      repDelta, repAfter, peGain, peRoom, promote: !!objective.promote, newTier,
-      currentTier: career.tier || 1,
-      fired, contractEnd, offers, clQualified, clResult, objectivesMet,
-      objectivesTotal: coreObjectives.length, badStreak,
-      unemployed: fired && offers.length === 0
-    };
+  const buildCareerReview = (compsOverride?: Record<string, any>) => {
+    return buildCareerReviewSummary(compsOverride)?.review || null;
   };
 
   const openCareerReview = () => {
@@ -5586,93 +5595,126 @@ function DiceFootballApp() {
     const season = seasonState.season || 1;
     const alreadySigned = career.signedForSeason === season;
     const alreadyProcessed = career.lastProcessedSeason === season || alreadySigned;
-    const review = buildCareerReview();
-    if (!review) return;
+
+    // Si la división del usuario terminó antes (ligas de 18 equipos en J34) y quedan ligas de 20 equipos abiertas,
+    // sincronizamos las ligas restantes antes de construir las tablas y ofertas de fin de temporada.
+    let resolvedComps = comps;
+    if (careerDivisionFinished && !allLeaguesFinished) {
+      const finishedCompsSnapshot: Record<string, any> = { ...comps };
+      let changed = false;
+      LEAGUE_IDS.forEach(compId => {
+        const comp = finishedCompsSnapshot[compId];
+        if (!comp || comp.type !== 'league' || leagueSeasonOver(comp)) return;
+        let upd = { ...comp };
+        const runDivToFinish = (teamsKey: string, mdKey: string, histKey: string, winKey: string, isDiv2?: boolean) => {
+          let guard = 0;
+          const total = divTotalRounds(upd[teamsKey]);
+          while ((upd[mdKey] || 0) < total && guard++ < 80) {
+            const prevMd = upd[mdKey] || 0;
+            const res = simulateDivisionMatchday(upd[teamsKey], upd[mdKey] || 0, upd[histKey] || [], compId, isDiv2);
+            if (!res || res.nextMatchday === prevMd) break;
+            upd = {
+              ...upd,
+              [teamsKey]: res.updatedTeams,
+              [mdKey]: res.nextMatchday,
+              [histKey]: res.newHistory,
+              [winKey]: res.isFinished ? true : upd[winKey]
+            };
+            if (res.isFinished) break;
+          }
+        };
+        runDivToFinish('teams', 'matchday', 'history', 'showWinner', false);
+        runDivToFinish('teams2', 'matchday2', 'history2', 'showWinner2', true);
+        if (leagueSeasonOver(upd)) {
+          upd.previousStandings = buildStandingsSnapshot(upd.teams) || upd.previousStandings || null;
+          upd.previousStandings2 = buildStandingsSnapshot(upd.teams2) || upd.previousStandings2 || null;
+        }
+        finishedCompsSnapshot[compId] = upd;
+        changed = true;
+      });
+      if (changed) {
+        resolvedComps = finishedCompsSnapshot;
+        setComps(finishedCompsSnapshot);
+      }
+    }
+
+    const summary = buildCareerReviewSummary(resolvedComps);
+    if (!summary) return;
+    const { review, resolvedTeam, isChampionsWinner, isUelWinner, seasonHistoryEntry, trophyDeltas } = summary;
+
     setCareerReview(alreadySigned ? { ...review, contractEnd: false, offers: [] } : review);
     if (!alreadyProcessed) {
       if (review.fired && (career.originalTeamStats || careerTeam)) {
         setComps(prev => restoreClubOriginalStatsInComps(prev, career.originalTeamStats, careerTeam?.name));
       }
-      const isChampionsWinner = Boolean(review.clResult?.includes('Champions') && review.clResult?.includes('Campeón'));
-      const isUelWinner = Boolean(review.clResult?.includes('Europa League') && review.clResult?.includes('Campeón'));
 
       setCareer(c => ({
         ...c,
         reputation: review.repAfter,
         // Al ser despedido pierdes el trabajo hecho en el club: los PE no viajan
-        pe: review.fired ? 0 : capPE(c.pe + review.peGain, careerTeam, review.newTier),
+        pe: review.fired ? 0 : capPE(c.pe + review.peGain, resolvedTeam, review.newTier),
         tier: review.newTier,
         fired: review.fired,
         badStreak: review.badStreak,
         offers: review.offers,
         seasonLog: [],
         clQualifiedFor: review.clQualified ? review.season + 1 : null,
+        uelQualifiedFor: review.uelQualified ? review.season + 1 : null,
         lastProcessedSeason: review.season,
         trophies: {
-          leagues: (c.trophies?.leagues || 0) + (review.position === 1 ? 1 : 0),
-          champions: (c.trophies?.champions || 0) + (isChampionsWinner ? 1 : 0),
-          uel: (c.trophies?.uel || 0) + (isUelWinner ? 1 : 0),
-          promotions: (c.trophies?.promotions || 0) + (c.div === 2 && review.position <= 3 ? 1 : 0)
+          leagues: (c.trophies?.leagues || 0) + trophyDeltas.leagues,
+          champions: (c.trophies?.champions || 0) + trophyDeltas.champions,
+          uel: (c.trophies?.uel || 0) + trophyDeltas.uel,
+          promotions: (c.trophies?.promotions || 0) + trophyDeltas.promotions
         },
         seasonHistory: [
-          {
-            season: review.season, teamName: review.teamName, compName: review.compName,
-            div: c.div, pts: careerTeam?.pts || 0,
-            position: review.position, performance: review.performance,
-            repAfter: review.repAfter, note: review.note,
-            objectivesMet: review.objectivesMet, objectivesTotal: review.objectivesTotal,
-            clResult: review.clResult, promoted: c.div === 2 && review.position <= 3,
-            fired: review.fired,
-            isLeagueChampion: review.position === 1,
-            isClChampion: isChampionsWinner,
-            isUelChampion: isUelWinner
-          },
-          ...(c.seasonHistory || [])
+          seasonHistoryEntry,
+          ...(c.seasonHistory || []).filter((h: any) => h.season !== review.season)
         ]
       }));
 
       // Registrar títulos ganados en el modo carrera en el palmarés persistente
-      if (review.position === 1 && careerTeam) {
+      if (review.position === 1 && resolvedTeam) {
         registerTitle({
           compId: career.compId,
-          compName: review.compName || comps[career.compId]?.name || 'Liga',
+          compName: review.compName || resolvedComps[career.compId]?.name || 'Liga',
           type: 'league',
           div: career.div,
           winner: {
-            name: careerTeam.name,
-            color1: careerTeam.color1,
-            color2: careerTeam.color2,
-            isFlag: careerTeam.isFlag
+            name: resolvedTeam.name,
+            color1: resolvedTeam.color1,
+            color2: resolvedTeam.color2,
+            isFlag: resolvedTeam.isFlag
           },
           season: review.season
         });
       }
-      if (isChampionsWinner && careerTeam) {
+      if (isChampionsWinner && resolvedTeam) {
         registerTitle({
           compId: 'C1',
           compName: 'Champions League',
           type: 'cup',
           div: 1,
           winner: {
-            name: careerTeam.name,
-            color1: careerTeam.color1,
-            color2: careerTeam.color2,
-            isFlag: careerTeam.isFlag
+            name: resolvedTeam.name,
+            color1: resolvedTeam.color1,
+            color2: resolvedTeam.color2,
+            isFlag: resolvedTeam.isFlag
           },
           season: review.season
         });
       }
-      if (isUelWinner && careerTeam) {
+      if (isUelWinner && resolvedTeam) {
         registerTitle({
           compId: 'C3',
           compName: 'UEFA Europa League',
           type: 'cup',
           div: 1,
           winner: {
-            name: careerTeam.name,
-            color1: careerTeam.color1,
-            color2: careerTeam.color2,
-            isFlag: careerTeam.isFlag
+            name: resolvedTeam.name,
+            color1: resolvedTeam.color1,
+            color2: resolvedTeam.color2,
+            isFlag: resolvedTeam.isFlag
           },
           season: review.season
         });
@@ -5733,6 +5775,14 @@ function DiceFootballApp() {
     const isUelQualified = Boolean(comps['C3']?.teams?.some((t: any) => t.name === newTeamName));
 
     const season = seasonState.season || 1;
+    const contractMeta = resolveSignedForSeasonOnOffer({
+      currentSeason: season,
+      currentWeek: seasonState.currentWeek || 1,
+      divisionFinished: careerDivisionFinished,
+      allLeaguesFinished,
+      isEndOfSeasonOffer: Boolean(careerReview || offer?.isEndOfSeason),
+      prevSignedForSeason: career.signedForSeason || 0
+    });
     const bonus = signingRepBonus({
       fromTier: career.tier || 1,
       toTier: offer.tier || 1,
@@ -5747,7 +5797,7 @@ function DiceFootballApp() {
       tier: offer.tier, pe: 0, fired: false, offers: [], seasonLog: [],
       activeApplication: null,
       pendingAppResolutionModal: null,
-      transferredInSeason: season,
+      transferredInSeason: contractMeta.transferredInSeason,
       reputation: clampRep(c.reputation + bonus),
       seasonStartReputation: clampRep(c.reputation + bonus),
       signingBonus: bonus,
@@ -5756,10 +5806,10 @@ function DiceFootballApp() {
       clChampion: false,
       uelChampion: false,
       stats: normalizeCareerStats(c.stats),
-      clQualifiedFor: null, badStreak: 0,
-      contractStart: season + 1,
+      clQualifiedFor: null, uelQualifiedFor: null, badStreak: 0,
+      contractStart: contractMeta.contractStart,
       contractSeasons: CONTRACT_SEASONS,
-      signedForSeason: season,
+      signedForSeason: contractMeta.signedForSeason,
       lastProcessedSeason: c.lastProcessedSeason,
       medicalImmunityWeeks: 0,
       trainedMatchday: -1,
@@ -5889,6 +5939,8 @@ function DiceFootballApp() {
   useEffect(() => {
     if (!career.active || !careerTeam) return;
     if (!careerDivisionFinished) return;
+    if (careerReview) return;
+    if (!allLeaguesFinished && (seasonState.currentWeek || 1) < 40) return;
     if (career.lastProcessedSeason === (seasonState.season || 1)) return;
     if (career.signedForSeason === (seasonState.season || 1)) return;
     if (view !== 'career') return;
@@ -5901,7 +5953,7 @@ function DiceFootballApp() {
 
     openCareerReview();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [career.active, careerDivisionFinished, seasonState.season, view, careerClInfo, careerUelInfo]);
+  }, [career.active, careerDivisionFinished, allLeaguesFinished, careerReview, seasonState.season, seasonState.currentWeek, view, careerClInfo, careerUelInfo]);
 
 
   // El club puede ascender o descender de división: la carrera sigue al equipo
@@ -6044,11 +6096,7 @@ function DiceFootballApp() {
             const userTeamId = (updatedComp as any).careerTeamId;
             const userGroup = (updatedComp as any).groups?.find((g: any) => g.teamIds?.includes(userTeamId));
             if (userGroup) {
-              const groupTeams = updatedTeams.filter((t: any) => userGroup.teamIds?.includes(t.id)).sort((a: any, b: any) =>
-                (b.pts || 0) - (a.pts || 0) ||
-                ((b.gf || 0) - (b.ga || 0)) - ((a.gf || 0) - (a.ga || 0)) ||
-                (b.gf || 0) - (a.gf || 0)
-              );
+              const groupTeams = sortStandings(updatedTeams.filter((t: any) => userGroup.teamIds?.includes(t.id)));
               const userPos = groupTeams.findIndex((t: any) => t.id === userTeamId);
               if (userPos === 2) {
                 // 3.º Puesto -> Accede a Octavos de UEFA Europa League
@@ -6087,7 +6135,7 @@ function DiceFootballApp() {
           const userTeamId = currentComp.userTeamId;
           const userGroup = currentComp.groups.find(g => g.teamIds.includes(userTeamId));
           if (userGroup) {
-            const groupTeams = updatedTeams.filter(t => userGroup.teamIds.includes(t.id)).sort((a, b) => b.pts - a.pts || (b.gf - b.ga) - (a.gf - a.ga));
+            const groupTeams = sortStandings(updatedTeams.filter(t => userGroup.teamIds.includes(t.id)));
             const userPos = groupTeams.findIndex(t => t.id === userTeamId);
             const userTeamObj = updatedTeams.find(t => t.id === userTeamId);
             if (userPos >= 2) {
@@ -6097,7 +6145,7 @@ function DiceFootballApp() {
               if (isAutoSim) {
                 // En "Simular Todo" no interrumpimos: adoptamos automáticamente un clasificado
                 const qualified = currentComp.groups.flatMap(g => {
-                  const gt = updatedTeams.filter(t => g.teamIds.includes(t.id)).sort((a, b) => b.pts - a.pts || (b.gf - b.ga) - (a.gf - a.ga));
+                  const gt = sortStandings(updatedTeams.filter(t => g.teamIds.includes(t.id)));
                   return gt.slice(0, 2).map(t => t.id);
                 }).filter(id => id !== userTeamId);
                 if (qualified.length) updateCompById(cId, { userTeamId: qualified[Math.floor(Math.random() * qualified.length)] });
@@ -6416,7 +6464,11 @@ function DiceFootballApp() {
   }, [cupAutoSim, activeComp, compView]);
 
   const handlePromotionAndNewSeason = () => {
-    if (activeComp.type !== 'league') return;
+    if (!activeComp || activeComp.type !== 'league') return;
+    if (career.active || allLeaguesFinished) {
+      startNewGlobalSeason();
+      return;
+    }
 
     // Archivamos a los campeones sin disparar setComps redundantes
     archiveCompetition(activeCompId, 1, null, activeComp, true);
@@ -6654,7 +6706,7 @@ function DiceFootballApp() {
 
   const compSortedTeams = useMemo(() => {
     if (!compCurrentTeams || compCurrentTeams.length === 0) return [];
-    return [...compCurrentTeams].sort((a, b) => ((b.pts || 0) - (a.pts || 0)) || (((b.gf || 0) - (b.ga || 0)) - ((a.gf || 0) - (a.ga || 0))));
+    return sortStandings(compCurrentTeams);
   }, [compCurrentTeams]);
 
   const resolvedCareerCompTeamId = useMemo(() => {
@@ -7132,8 +7184,8 @@ function DiceFootballApp() {
 
         <AnimatePresence>
           {currentShowWinner && compView === 'main' && (() => {
-            const sorted1 = activeComp.teams ? [...activeComp.teams].sort((a, b) => b.pts - a.pts || (b.gf - b.ga) - (a.gf - a.ga)) : [];
-            const sorted2 = activeComp.teams2 ? [...activeComp.teams2].sort((a, b) => b.pts - a.pts || (b.gf - b.ga) - (a.gf - a.ga)) : [];
+            const sorted1 = activeComp.teams ? sortStandings(activeComp.teams) : [];
+            const sorted2 = activeComp.teams2 ? sortStandings(activeComp.teams2) : [];
             const champion1 = sorted1[0];
             const champion2 = sorted2[0];
             const displayTeams = championModalDiv === 2 ? sorted2 : sorted1;
@@ -7270,7 +7322,7 @@ function DiceFootballApp() {
                         <h3 className='text-xs font-black uppercase text-slate-200 mb-3 text-center'>Clasificación por Grupo</h3>
                         <div className='space-y-4'>
                           {(activeComp.groups || []).map((group, gi) => {
-                            const groupTeams = (activeComp.teams || []).filter(t => Array.isArray(group.teamIds) && group.teamIds.includes(t.id)).sort((a, b) => b.pts - a.pts || (b.gf - b.ga) - (a.gf - a.ga));
+                            const groupTeams = sortStandings((activeComp.teams || []).filter(t => Array.isArray(group.teamIds) && group.teamIds.includes(t.id)));
                             return (
                               <div key={gi} className='bg-slate-900/30 rounded-2xl border border-white/10 overflow-hidden'>
                                 <div className='bg-[#0f172a] p-2 border-b border-white/10'>
@@ -7630,14 +7682,29 @@ function DiceFootballApp() {
                   </div>
                 ) : isLeague && readyForPromotion && championModalTab === 'promotions' ? (
                   <div className='space-y-2'>
-                    {seasonReadyForNewSeason ? (
-                      <button onClick={() => {
-                        setChampionModalTab('stats');
-                        setChampionModalDiv(1);
-                        startNewGlobalSeason();
-                      }} className='w-full min-h-[44px] bg-gradient-to-r from-yellow-500 to-amber-600 text-slate-950 py-3.5 rounded-2xl text-[11px] font-black uppercase italic tracking-widest shadow-xl active:scale-95 transition-all flex items-center justify-center gap-2'>
-                        <RotateCcw size={16}/> Nueva Temporada Global
-                      </button>
+                    {(seasonReadyForNewSeason || career.active) ? (
+                      <>
+                        <button onClick={() => {
+                          setChampionModalTab('stats');
+                          setChampionModalDiv(1);
+                          startNewGlobalSeason();
+                        }} className='w-full min-h-[44px] bg-gradient-to-r from-yellow-500 to-amber-600 text-slate-950 py-3.5 rounded-2xl text-[11px] font-black uppercase italic tracking-widest shadow-xl active:scale-95 transition-all flex items-center justify-center gap-2'>
+                          <RotateCcw size={16}/> Nueva Temporada Global
+                        </button>
+                        {allLeaguesFinished && !championsFinished && (
+                          <button onClick={() => {
+                            setChampionModalTab('stats');
+                            setChampionModalDiv(1);
+                            setMatchState(null);
+                            updateActiveComp({ showWinner: false, showWinner2: false });
+                            setActiveCompId('C1');
+                            setCompView('main');
+                            setView('competition');
+                          }} className="w-full min-h-[44px] bg-slate-900/50 hover:bg-slate-800/60 backdrop-blur-md text-white py-3 rounded-2xl text-[10px] font-black uppercase italic tracking-widest active:scale-95 transition-all flex items-center justify-center gap-2 border border-blue-500/30">
+                            <Trophy size={15} className="text-amber-300" /> Ir a Champions League
+                          </button>
+                        )}
+                      </>
                     ) : (
                       <>
                         <button onClick={() => {
@@ -7756,7 +7823,7 @@ function DiceFootballApp() {
             {activeComp.groups.map((group, gi) => {
               const isCL = activeCompId === 'C1';
               const isUEL = activeCompId === 'C3';
-              const sortedGroupTeams = (activeComp.teams || []).filter(t => Array.isArray(group?.teamIds) && group.teamIds.includes(t.id)).sort((a, b) => b.pts - a.pts || (b.gf - b.ga) - (a.gf - a.ga));
+              const sortedGroupTeams = sortStandings((activeComp.teams || []).filter(t => Array.isArray(group?.teamIds) && group.teamIds.includes(t.id)));
               return (
                 <section key={gi} className='bg-slate-900/30 backdrop-blur-md rounded-[2rem] p-4 border border-white/10 shadow-lg'>
                   <div className='flex items-center justify-between mb-3'>
@@ -7999,18 +8066,37 @@ function DiceFootballApp() {
               </button>
 
               {readyForPromotion && (
-                seasonReadyForNewSeason ? (
-                  <button
-                    type='button'
-                    onClick={() => {
-                      setChampionModalTab('stats');
-                      setChampionModalDiv(1);
-                      startNewGlobalSeason();
-                    }}
-                    className='w-full min-h-[48px] py-4 rounded-2xl bg-gradient-to-r from-yellow-500 via-amber-500 to-yellow-500 text-slate-950 font-black uppercase italic tracking-widest text-xs shadow-xl active:scale-95 transition-all flex items-center justify-center gap-2 border-2 border-yellow-300/60'
-                  >
-                    <RotateCcw size={16} /> Iniciar Nueva Temporada Global
-                  </button>
+                (seasonReadyForNewSeason || career.active) ? (
+                  <div className='space-y-2'>
+                    <button
+                      type='button'
+                      onClick={() => {
+                        setChampionModalTab('stats');
+                        setChampionModalDiv(1);
+                        startNewGlobalSeason();
+                      }}
+                      className='w-full min-h-[48px] py-4 rounded-2xl bg-gradient-to-r from-yellow-500 via-amber-500 to-yellow-500 text-slate-950 font-black uppercase italic tracking-widest text-xs shadow-xl active:scale-95 transition-all flex items-center justify-center gap-2 border-2 border-yellow-300/60'
+                    >
+                      <RotateCcw size={16} /> Iniciar Nueva Temporada Global
+                    </button>
+                    {allLeaguesFinished && !championsFinished && (
+                      <button
+                        type='button'
+                        onClick={() => {
+                          setChampionModalTab('stats');
+                          setChampionModalDiv(1);
+                          setMatchState(null);
+                          updateActiveComp({ showWinner: false, showWinner2: false });
+                          setActiveCompId('C1');
+                          setCompView('main');
+                          setView('competition');
+                        }}
+                        className='w-full min-h-[44px] bg-slate-900/60 hover:bg-slate-800/70 backdrop-blur-md text-white py-3 rounded-2xl text-[10px] font-black uppercase italic tracking-widest active:scale-95 transition-all flex items-center justify-center gap-2 border border-blue-500/30'
+                      >
+                        <Trophy size={15} className='text-amber-300' /> Ir a Champions League
+                      </button>
+                    )}
+                  </div>
                 ) : (
                   <div className='space-y-2'>
                     <button
@@ -8405,7 +8491,7 @@ function DiceFootballApp() {
                     </tr>
                   </thead>
                   <tbody className='divide-y divide-white/5'>
-                    {Array.isArray(activeComp.teams) && activeComp.teams.filter(t => Array.isArray(group?.teamIds) && group.teamIds.includes(t.id)).sort((a, b) => b.pts - a.pts || (b.gf - b.ga) - (a.gf - a.ga)).map((t, i) => {
+                    {Array.isArray(activeComp.teams) && sortStandings(activeComp.teams.filter(t => Array.isArray(group?.teamIds) && group.teamIds.includes(t.id))).map((t, i) => {
                       const isCL = activeCompId === 'C1';
                       const isUEL = activeCompId === 'C3';
                       const isFirstTwo = i < 2;
@@ -8979,7 +9065,7 @@ function DiceFootballApp() {
   );
 
   return (
-    <div className='relative min-h-screen bg-[#060B19] selection:bg-sky-400/30 font-sans text-slate-100 overflow-hidden'>
+    <div className='relative min-h-screen bg-[#060B19] font-sans text-slate-100 overflow-hidden'>
       {/* Unified Application Background */}
       <div
         className='fixed inset-0 bg-cover bg-center bg-no-repeat z-0 scale-105 transition-all duration-700 opacity-70'
@@ -9016,6 +9102,9 @@ function DiceFootballApp() {
                 onOpenSeasonCalendar={() => setIsSeasonCalendarOpen(true)}
                 milestoneToast={milestoneToast}
                 onDismissMilestoneToast={() => setMilestoneToast(null)}
+                careerDivisionFinished={careerDivisionFinished}
+                careerPlaysCl={isCareerAliveInC1}
+                careerPlaysUel={isCareerAliveInC3}
               />
             </motion.div>
           )}
@@ -9200,6 +9289,9 @@ function DiceFootballApp() {
                 onOpenSeasonCalendar={() => setIsSeasonCalendarOpen(true)}
                 milestoneToast={milestoneToast}
                 onDismissMilestoneToast={() => setMilestoneToast(null)}
+                careerDivisionFinished={careerDivisionFinished}
+                careerPlaysCl={isCareerAliveInC1}
+                careerPlaysUel={isCareerAliveInC3}
               />
             </motion.div>
           )}

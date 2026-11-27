@@ -40,8 +40,11 @@ export const HubView = ({
   onOpenCareerMarket,
   onOpenSeasonCalendar,
   milestoneToast,
-  onDismissMilestoneToast
-}) => {
+  onDismissMilestoneToast,
+  careerDivisionFinished = false,
+  careerPlaysCl = false,
+  careerPlaysUel = false
+}: any) => {
   const [showLeagues, setShowLeagues] = useState(false);
   const globalMatchday = seasonState?.globalMatchday || 1;
   const rawCurrentWeek = seasonState?.currentWeek || 1;
@@ -62,10 +65,16 @@ export const HubView = ({
   const isWcDate = isWorldCupMatchWeek(currentWeek) || (allLeaguesFinished && currentWeek >= 41 && !comps['C2']?.showWinner && comps['C2']?.phase !== 'Terminado');
   const nextWcWeek = getNextWorldCupWeek(currentWeek);
   const marketWindow = useMemo(() => getTransferMarketWindow(currentWeek), [currentWeek]);
+  const hasWorldCupActive = Boolean(comps?.['C2']?.teams?.length && !comps?.['C2']?.showWinner && comps?.['C2']?.phase !== 'Terminado');
   const nextPlayableWeek = useMemo(() => findNextPlayableWeek(currentWeek, {
     careerActive: Boolean(career?.active),
-    hasWorldCupActive: Boolean(comps?.['C2']?.teams?.length && !comps?.['C2']?.showWinner && comps?.['C2']?.phase !== 'Terminado')
-  }), [currentWeek, career?.active, comps]);
+    careerDivisionFinished: Boolean(careerDivisionFinished),
+    careerPlaysCl: Boolean(careerPlaysCl),
+    careerPlaysUel: Boolean(careerPlaysUel),
+    hasWorldCupActive
+  }), [currentWeek, career?.active, careerDivisionFinished, careerPlaysCl, careerPlaysUel, hasWorldCupActive]);
+  const isCareerSeasonDoneForClub = Boolean(career?.active && careerDivisionFinished && !careerPlaysCl && !careerPlaysUel);
+  const isGlobalSeasonOver = rawCurrentWeek > 42 || (allLeaguesFinished && championsFinished) || (currentWeek >= 42 && allLeaguesFinished);
   const pending = pendingLeagueIds || [];
   const leagues = [
     { id: 'L1', name: 'LaLiga', flag: '🇪🇸', country: 'España' },
@@ -292,11 +301,13 @@ export const HubView = ({
               )}
             </div>
             <h2 className='text-base sm:text-lg font-black uppercase italic text-white tracking-tight mt-1 truncate'>
-              {currentWeek > 42 || (allLeaguesFinished && championsFinished)
-                ? 'Temporada Completada'
-                : playableFixtures.length === 0
-                  ? `${weekData?.fixtures?.[0]?.ronda || 'Sin partidos oficiales'}`
-                  : `Semana ${currentWeek} · ${playableFixtures.map(f => f.ronda).join(' + ')}`}
+              {isGlobalSeasonOver
+                ? 'Temporada Completada · 42/42'
+                : isCareerSeasonDoneForClub
+                  ? 'Temporada del Club Finalizada'
+                  : playableFixtures.length === 0
+                    ? `${weekData?.fixtures?.[0]?.ronda || 'Sin partidos oficiales'}`
+                    : `Semana ${Math.min(42, currentWeek)} · ${playableFixtures.map(f => f.ronda).join(' + ')}`}
             </h2>
           </div>
 
@@ -311,38 +322,70 @@ export const HubView = ({
         </div>
 
         {/* BOTÓN PRINCIPAL DE ACCIÓN: SIMULAR SEMANA */}
-        {currentWeek <= 42 && !((allLeaguesFinished && championsFinished) || (currentWeek >= 42 && allLeaguesFinished)) ? (
+        {!isGlobalSeasonOver ? (
           <div className='space-y-2 pt-0.5'>
-            <button
-              onClick={onSimulateWeek || onSimulateAll}
-              className='cn-primary-cta w-full py-3 px-3 rounded-2xl text-[10px] sm:text-[11px] font-black uppercase italic tracking-wider active:scale-[0.98] transition-all flex items-center justify-center gap-2 cursor-pointer'
-            >
-              <Dices size={16} className='text-[#060B19] stroke-[2.5] shrink-0' />
-              <span className='truncate'>
-                Simular Semana {currentWeek} {playableFixtures.length > 0 
-                  ? `(${playableFixtures.map(f => f.competicion === 'LIGA' ? 'Liga' : f.competicion === 'CHAMPIONS' ? 'Champions' : f.competicion === 'EUROPA_LEAGUE' ? 'Europa' : f.ronda).join(' + ')})` 
-                  : milestones.length > 0 ? `(${milestones[0].ronda})` : '(Continuar)'}
-              </span>
-            </button>
+            {isCareerSeasonDoneForClub ? (
+              <>
+                <button
+                  onClick={() => onNewSeason()}
+                  className='w-full py-3.5 px-4 bg-gradient-to-r from-amber-400 to-yellow-500 hover:from-amber-300 hover:to-yellow-400 text-[#060B19] rounded-2xl text-[10.5px] sm:text-[11px] font-black uppercase italic tracking-wider active:scale-[0.98] transition-colors flex items-center justify-center gap-2 border border-amber-200/60 shadow-xl cursor-pointer'
+                >
+                  <RotateCcw size={16} className='text-[#060B19] stroke-[2.5] shrink-0' />
+                  <span className='truncate'>Iniciar Temporada {seasonState?.season ? seasonState.season + 1 : 2}</span>
+                </button>
+                <div className='grid grid-cols-2 gap-2'>
+                  <button
+                    onClick={onSimulateWeek || onSimulateAll}
+                    className='py-2.5 px-2.5 bg-slate-800/80 hover:bg-slate-700/80 text-slate-200 hover:text-white rounded-xl text-[9px] font-bold uppercase tracking-wider active:scale-[0.98] transition-all flex items-center justify-center gap-1.5 border border-sky-400/15 hover:border-sky-400/35 cursor-pointer'
+                  >
+                    <Dices size={13} className='text-sky-400 shrink-0' />
+                    <span className='truncate'>Simular Sem. {currentWeek}</span>
+                  </button>
+                  {onSimulateUntilNextMatch && (
+                    <button
+                      onClick={onSimulateUntilNextMatch}
+                      className='py-2.5 px-2.5 bg-slate-800/80 hover:bg-slate-700/80 text-slate-200 hover:text-white rounded-xl text-[9px] font-bold uppercase tracking-wider active:scale-[0.98] transition-all flex items-center justify-center gap-1.5 border border-sky-400/15 hover:border-sky-400/35 cursor-pointer'
+                    >
+                      <FastForward size={13} className='text-amber-400 shrink-0' />
+                      <span className='truncate'>Cerrar Resto Temp.</span>
+                    </button>
+                  )}
+                </div>
+              </>
+            ) : (
+              <>
+                <button
+                  onClick={onSimulateWeek || onSimulateAll}
+                  className='cn-primary-cta w-full py-3 px-3 rounded-2xl text-[10px] sm:text-[11px] font-black uppercase italic tracking-wider active:scale-[0.98] transition-all flex items-center justify-center gap-2 cursor-pointer'
+                >
+                  <Dices size={16} className='text-[#060B19] stroke-[2.5] shrink-0' />
+                  <span className='truncate'>
+                    Simular Semana {currentWeek} {playableFixtures.length > 0 
+                      ? `(${playableFixtures.map(f => f.competicion === 'LIGA' ? 'Liga' : f.competicion === 'CHAMPIONS' ? 'Champions' : f.competicion === 'EUROPA_LEAGUE' ? 'Europa' : f.ronda).join(' + ')})` 
+                      : milestones.length > 0 ? `(${milestones[0].ronda})` : '(Continuar)'}
+                  </span>
+                </button>
 
-            {/* BOTÓN SECUNDARIO: SIMULAR HASTA MI PRÓXIMO PARTIDO */}
-            {onSimulateUntilNextMatch && (
-              <button
-                onClick={onSimulateUntilNextMatch}
-                className='w-full py-2.5 px-3 bg-slate-800/80 hover:bg-slate-700/80 text-slate-200 hover:text-white rounded-xl text-[9px] sm:text-[9.5px] font-bold uppercase tracking-wider active:scale-[0.98] transition-all flex items-center justify-center gap-1.5 border border-sky-400/15 hover:border-sky-400/35 cursor-pointer'
-              >
-                <FastForward size={13} className='text-sky-400 shrink-0' />
-                <span className='truncate'>
-                  {nextPlayableWeek && nextPlayableWeek > currentWeek
-                    ? `Saltar al próximo partido (Sem. ${nextPlayableWeek})`
-                    : 'Simular hasta mi próximo partido'}
-                </span>
-              </button>
+                {/* BOTÓN SECUNDARIO: SIMULAR HASTA MI PRÓXIMO PARTIDO */}
+                {onSimulateUntilNextMatch && (
+                  <button
+                    onClick={onSimulateUntilNextMatch}
+                    className='w-full py-2.5 px-3 bg-slate-800/80 hover:bg-slate-700/80 text-slate-200 hover:text-white rounded-xl text-[9px] sm:text-[9.5px] font-bold uppercase tracking-wider active:scale-[0.98] transition-all flex items-center justify-center gap-1.5 border border-sky-400/15 hover:border-sky-400/35 cursor-pointer'
+                  >
+                    <FastForward size={13} className='text-sky-400 shrink-0' />
+                    <span className='truncate'>
+                      {nextPlayableWeek && nextPlayableWeek > currentWeek
+                        ? `Saltar al próximo partido (Sem. ${nextPlayableWeek})`
+                        : 'Simular hasta mi próximo partido'}
+                    </span>
+                  </button>
+                )}
+              </>
             )}
           </div>
         ) : (
           <button
-            onClick={onNewSeason}
+            onClick={() => onNewSeason()}
             className='w-full py-3.5 px-4 bg-gradient-to-r from-amber-400 to-yellow-500 hover:from-amber-300 hover:to-yellow-400 text-[#060B19] rounded-2xl text-[10.5px] sm:text-[11px] font-black uppercase italic tracking-wider active:scale-[0.98] transition-colors flex items-center justify-center gap-2 border border-amber-200/60 shadow-xl cursor-pointer'
           >
             <RotateCcw size={16} className='text-[#060B19] stroke-[2.5] shrink-0' />
@@ -478,13 +521,19 @@ export const HubView = ({
             </div>
             <div className='mt-0.5'>
               <span className={`text-[7px] sm:text-[7.5px] font-black uppercase px-1.5 py-0.5 rounded-md border truncate block max-w-full ${
-                isChampionsDate
-                  ? 'bg-blue-500/25 text-blue-300 border-blue-400/30 font-black'
-                  : 'bg-blue-950/60 text-blue-300/80 border-blue-500/30'
+                career?.active && careerPlaysCl
+                  ? 'bg-blue-500/30 text-blue-200 border-blue-300/50 font-black'
+                  : isChampionsDate
+                    ? 'bg-blue-500/25 text-blue-300 border-blue-400/30 font-black'
+                    : 'bg-blue-950/60 text-blue-300/80 border-blue-500/30'
               }`}>
-                {isChampionsDate
-                  ? (comps['C1']?.phase === 'groups' ? 'Grupos · Jugar' : (comps['C1']?.phase || 'En Fecha'))
-                  : `Sem. ${nextClWeek} · Info`}
+                {career?.active
+                  ? (careerPlaysCl
+                      ? `Tu Club · ${isChampionsDate ? (comps['C1']?.phase === 'groups' ? 'Grupos' : (comps['C1']?.phase || 'En Fecha')) : `Sem. ${nextClWeek}`}`
+                      : `Global · ${isChampionsDate ? (comps['C1']?.phase === 'groups' ? 'Grupos' : (comps['C1']?.phase || 'En Fecha')) : `Sem. ${nextClWeek}`}`)
+                  : isChampionsDate
+                    ? (comps['C1']?.phase === 'groups' ? 'Grupos · Jugar' : (comps['C1']?.phase || 'En Fecha'))
+                    : `Sem. ${nextClWeek} · Info`}
               </span>
             </div>
           </div>
@@ -509,13 +558,19 @@ export const HubView = ({
             </div>
             <div className='mt-0.5'>
               <span className={`text-[7px] sm:text-[7.5px] font-black uppercase px-1.5 py-0.5 rounded-md border truncate block max-w-full ${
-                isEuropaDate
-                  ? 'bg-amber-500/25 text-amber-300 border-amber-400/30 font-black'
-                  : 'bg-amber-950/60 text-amber-300/80 border-amber-500/30'
+                career?.active && careerPlaysUel
+                  ? 'bg-amber-500/30 text-amber-200 border-amber-300/50 font-black'
+                  : isEuropaDate
+                    ? 'bg-amber-500/25 text-amber-300 border-amber-400/30 font-black'
+                    : 'bg-amber-950/60 text-amber-300/80 border-amber-500/30'
               }`}>
-                {isEuropaDate
-                  ? (comps['C3']?.phase === 'Dieciseisavos' ? '1/16 Final' : (comps['C3']?.phase || 'En Fecha'))
-                  : `Sem. ${nextUelWeek} · Info`}
+                {career?.active
+                  ? (careerPlaysUel
+                      ? `Tu Club · ${isEuropaDate ? (comps['C3']?.phase === 'Dieciseisavos' ? '1/16' : (comps['C3']?.phase || 'En Fecha')) : `Sem. ${nextUelWeek}`}`
+                      : `Global · ${isEuropaDate ? (comps['C3']?.phase === 'Dieciseisavos' ? '1/16' : (comps['C3']?.phase || 'En Fecha')) : `Sem. ${nextUelWeek}`}`)
+                  : isEuropaDate
+                    ? (comps['C3']?.phase === 'Dieciseisavos' ? '1/16 Final' : (comps['C3']?.phase || 'En Fecha'))
+                    : `Sem. ${nextUelWeek} · Info`}
               </span>
             </div>
           </div>

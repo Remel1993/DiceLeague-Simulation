@@ -4,18 +4,29 @@ import { getAuthenticTeamStats } from '@/lib/teamStats';
 export const APP_ID = 'dice-football-hub-elite-v8';
 export const LEAGUE_IDS = ['L1', 'L2', 'L3', 'L4', 'L5', 'L6', 'L7', 'L8'];
 export const SEASON_KEY = `${APP_ID}_season`;
+export type SeasonPhase = 'leagues' | 'champions' | 'europa' | 'closing' | 'completed';
+
 export const DEFAULT_SEASON_STATE = { 
   season: 1, 
   currentWeek: 1, 
   globalMatchday: 1, 
-  phase: 'leagues' as 'leagues' | 'champions' 
+  phase: 'leagues' as SeasonPhase 
 };
+
+// Comparador canónico de clasificación: Pts -> DG -> GF -> Nombre
+export const compareTeamsByStandings = (a: any, b: any): number =>
+  ((b?.pts || 0) - (a?.pts || 0)) ||
+  (((b?.gf || 0) - (b?.ga || 0)) - ((a?.gf || 0) - (a?.ga || 0))) ||
+  ((b?.gf || 0) - (a?.gf || 0)) ||
+  (a?.name || '').localeCompare(b?.name || '');
+
+export const sortStandings = (teams: any[]): any[] =>
+  Array.isArray(teams) ? [...teams].sort(compareTeamsByStandings) : [];
 
 // Snapshot independiente de una tabla final (posición, equipo, PJ, PG, PE, PP, GF, GC, DG, Pts)
 export const buildStandingsSnapshot = (teams: any[]) => {
   if (!Array.isArray(teams) || teams.length === 0) return null;
-  return [...teams]
-    .sort((a, b) => b.pts - a.pts || (b.gf - b.ga) - (a.gf - a.ga) || b.gf - a.gf)
+  return sortStandings(teams)
     .map((t, i) => ({
       pos: i + 1,
       id: t.id, 
@@ -85,14 +96,8 @@ export const leagueProgressLabel = (comp: any, globalMatchday: number) => {
 // Los equipos ascienden y descienden manteniendo exactamente sus estadísticas reales a nivel europeo de la app
 export const computeLeagueNewSeason = (comp: any) => {
   if (!comp || comp.type !== 'league') return null;
-  const sortFn = (a: any, b: any) => 
-    (b.pts - a.pts) || 
-    ((b.gf - b.ga) - (a.gf - a.ga)) || 
-    (b.gf - a.gf) || 
-    (a.name || '').localeCompare(b.name || '');
-
-  const sorted1 = [...(comp.teams || [])].sort(sortFn);
-  const sorted2 = [...(comp.teams2 || [])].sort(sortFn);
+  const sorted1 = sortStandings(comp.teams || []);
+  const sorted2 = sortStandings(comp.teams2 || []);
   
   const resetStats = (t: any) => {
     const authentic = getAuthenticTeamStats(t);

@@ -6,6 +6,7 @@
  */
 
 import { isTransferMarketOpen } from './seasonCalendar';
+import { LEAGUE_IDS, sortStandings } from './leagueEngine';
 export { generateLeagueSchedule } from './leagueEngine';
 
 export const CAREER_LEAGUE_ID = 'L7'; // Miscelánea Europea
@@ -37,6 +38,20 @@ export const TIERS = {
   2: { name: 'Cima de Segunda', caps: { att: 5, opp: 5, def: 4 }, philosophy: 'Luchar por ascenso y consolidarse' },
   3: { name: 'Media de Primera', caps: { att: 5, opp: 5, def: 4 }, philosophy: 'Consolidarse y competir arriba' },
   4: { name: 'Gigante de Primera', caps: { att: 5, opp: 5, def: 4 }, philosophy: 'Gestionar resultados; exigencia máxima' }
+};
+
+export const getTierDisplayName = (tier: number = 1, div: number = 2): string => {
+  const t = Math.max(1, Math.min(4, Number(tier) || 1));
+  if (div === 1) {
+    if (t === 1) return 'Recién Ascendido';
+    if (t === 2) return 'Base de Primera';
+    if (t === 3) return 'Media de Primera';
+    return 'Gigante de Primera';
+  }
+  if (t === 1) return 'Fondo de Segunda';
+  if (t === 2) return 'Cima de Segunda';
+  if (t === 3) return 'Candidato al Ascenso';
+  return 'Gigante en Segunda';
 };
 
 // Costos de evolución con PE: costo del salto hacia el nivel destino (1->2: 15, 2->3: 35, 3->4: 70, 4->5: 120)
@@ -1838,6 +1853,18 @@ export const getChampionsScheduledWeeks = (totalLeagueMatchdays = 38) => {
   });
 };
 
+export const getEuropaLeagueScheduledWeeks = () => [
+  { uelRoundIdx: 0, phaseKey: 'Dieciseisavos_leg1', phaseName: 'Dieciseisavos', isVuelta: false, label: 'Europa League · 1/16 (Ida)', shortLabel: 'UEL 1/16 Ida', defaultWeek: 22 },
+  { uelRoundIdx: 1, phaseKey: 'Dieciseisavos_leg2', phaseName: 'Dieciseisavos', isVuelta: true, label: 'Europa League · 1/16 (Vuelta)', shortLabel: 'UEL 1/16 Vta', defaultWeek: 23 },
+  { uelRoundIdx: 2, phaseKey: 'Octavos_leg1', phaseName: 'Octavos', isVuelta: false, label: 'Europa League · Octavos (Ida)', shortLabel: 'UEL 1/8 Ida', defaultWeek: 25 },
+  { uelRoundIdx: 3, phaseKey: 'Octavos_leg2', phaseName: 'Octavos', isVuelta: true, label: 'Europa League · Octavos (Vuelta)', shortLabel: 'UEL 1/8 Vta', defaultWeek: 27 },
+  { uelRoundIdx: 4, phaseKey: 'Cuartos_leg1', phaseName: 'Cuartos', isVuelta: false, label: 'Europa League · Cuartos (Ida)', shortLabel: 'UEL 1/4 Ida', defaultWeek: 30 },
+  { uelRoundIdx: 5, phaseKey: 'Cuartos_leg2', phaseName: 'Cuartos', isVuelta: true, label: 'Europa League · Cuartos (Vuelta)', shortLabel: 'UEL 1/4 Vta', defaultWeek: 32 },
+  { uelRoundIdx: 6, phaseKey: 'Semis_leg1', phaseName: 'Semis', isVuelta: false, label: 'Europa League · Semis (Ida)', shortLabel: 'UEL Semis Ida', defaultWeek: 34 },
+  { uelRoundIdx: 7, phaseKey: 'Semis_leg2', phaseName: 'Semis', isVuelta: true, label: 'Europa League · Semis (Vuelta)', shortLabel: 'UEL Semis Vta', defaultWeek: 36 },
+  { uelRoundIdx: 8, phaseKey: 'Final', phaseName: 'Final', isVuelta: false, label: 'Europa League · Gran Final', shortLabel: 'UEL Final', defaultWeek: 39 }
+];
+
 export const DEFAULT_CAREER = {
   active: false,
   manager: 'Nuevo Técnico',
@@ -2079,5 +2106,324 @@ export const resolveCareerApplicationAndOffers = (
     appResolutionModal
   };
 };
+
+/**
+ * Resume la participación y fase alcanzada por un club en C1 (Champions) o C3 (Europa League).
+ */
+export const resolveCupSummaryForTeam = (
+  cupComp: any,
+  teamName: string | null | undefined,
+  compType: 'C1' | 'C3'
+) => {
+  if (!cupComp || !teamName || !Array.isArray(cupComp.teams) || cupComp.teams.length === 0) {
+    return null;
+  }
+  const member = cupComp.teams.find((t: any) => t.name === teamName);
+  if (!member) {
+    return compType === 'C3'
+      ? {
+          alive: false,
+          notQualified: true,
+          phase: cupComp.phase || 'Dieciseisavos',
+          champion: false,
+          eliminated: false
+        }
+      : null;
+  }
+
+  const final = cupComp.bracket?.Final?.[0] || cupComp.bracket?.Final;
+  let winnerId: any = null;
+  if (final && final.sh !== null && final.sh !== undefined) {
+    if (final.sh > final.sa) winnerId = final.hId;
+    else if (final.sa > final.sh) winnerId = final.aId;
+    else winnerId = (final.penH || 0) > (final.penA || 0) ? final.hId : final.aId;
+  }
+  const champion = winnerId === member.id;
+  const phase = cupComp.phase || (compType === 'C1' ? 'groups' : 'Dieciseisavos');
+
+  let alive = false;
+  if (phase === 'groups') {
+    alive = true;
+  } else if (phase === 'Terminado' || cupComp.showWinner) {
+    alive = champion;
+  } else {
+    const matches = Array.isArray(cupComp.bracket?.[phase])
+      ? cupComp.bracket[phase]
+      : [cupComp.bracket?.[phase]].filter(Boolean);
+    alive = matches.some((m: any) => m && (m.hId === member.id || m.aId === member.id));
+  }
+
+  return {
+    phase,
+    phaseLabel: compType === 'C1' ? clPhaseLabel(phase) : uelPhaseLabel(phase),
+    alive,
+    champion,
+    eliminated: !alive && !champion,
+    notQualified: false
+  };
+};
+
+/**
+ * Calcula de forma pura y determinista el cierre de temporada del Modo Carrera
+ * (objetivos, reputación, PE, despido, clasificación UCL/UEL, trofeos, historial y ofertas).
+ */
+export const computeCareerSeasonEndSummary = ({
+  career,
+  careerTeam,
+  comps,
+  season,
+  clInfo = null,
+  uelInfo = null,
+  fireRoll = null
+}: {
+  career: any;
+  careerTeam: any;
+  comps: Record<string, any>;
+  season: number;
+  clInfo?: any;
+  uelInfo?: any;
+  fireRoll?: number | null;
+}) => {
+  if (!career || !careerTeam || !comps) return null;
+  const comp = comps[career.compId];
+  const rawTeams = comp ? (career.div === 2 ? comp.teams2 : comp.teams) || [] : [];
+  const sortedTeams = sortStandings(rawTeams);
+  const posIdx = sortedTeams.findIndex(
+    (t: any) => t.id === career.teamId || (careerTeam.name && t.name === careerTeam.name)
+  );
+  const resolvedTeam = posIdx >= 0 ? sortedTeams[posIdx] : careerTeam;
+  const position = posIdx >= 0 ? posIdx + 1 : Math.max(1, sortedTeams.length || 1);
+  const expected = expectedPosition(rawTeams, resolvedTeam.id ?? career.teamId);
+  const performance = readPerformance(position, expected);
+  const objective = objectiveFor(career.tier || 1, position);
+
+  const isDroppedToUel = Boolean(
+    clInfo?.eliminated &&
+    uelInfo &&
+    !uelInfo.notQualified
+  );
+
+  const totalRounds = Math.max(0, ((rawTeams.length || 20) - 1) * 2);
+  const objectiveItems = seasonObjectives({
+    tier: career.tier || 1,
+    div: career.div,
+    position,
+    expected,
+    wins: resolvedTeam.w || 0,
+    draws: resolvedTeam.d || 0,
+    played: resolvedTeam.p || 0,
+    totalRounds,
+    reputation: career.reputation,
+    pe: career.pe || 0,
+    career,
+    total: rawTeams.length || 20,
+    clQualified: !!clInfo,
+    clPhase: clInfo?.phase,
+    clChampion: !!clInfo?.champion,
+    clEliminated: !!clInfo?.eliminated,
+    uelQualified: !!uelInfo && !uelInfo.notQualified,
+    uelPhase: uelInfo?.phase,
+    uelChampion: !!uelInfo?.champion,
+    uelEliminated: !!uelInfo?.eliminated,
+    droppedToUel: isDroppedToUel
+  });
+  const coreObjectives = objectiveItems.filter((o: any) => !o.extra);
+  const objectivesMet = coreObjectives.filter((o: any) => o.done).length;
+
+  const clRep = clProgressRep({
+    champion: !!clInfo?.champion,
+    phaseReached: clInfo?.phase,
+    played: !!clInfo
+  });
+  const uelRep = uelProgressRep({
+    champion: !!uelInfo?.champion,
+    phaseReached: uelInfo?.phase,
+    played: !!uelInfo && !uelInfo.notQualified
+  });
+  const continentalRep = isDroppedToUel ? Math.max(clRep, uelRep) : (clRep + uelRep);
+  const clResult = clInfo && !isDroppedToUel
+    ? (clInfo.champion
+      ? '🏆 Campeón de la Champions'
+      : clInfo.eliminated
+        ? `Champions: eliminado en ${clInfo.phaseLabel || clPhaseLabel(clInfo.phase)}`
+        : `Champions: ${clInfo.phaseLabel || clPhaseLabel(clInfo.phase)}`)
+    : uelInfo && !uelInfo.notQualified
+      ? (uelInfo.champion
+        ? '🏆 Campeón de la Europa League'
+        : uelInfo.eliminated
+          ? `Europa League: eliminado en ${uelPhaseLabel(uelInfo.phase)}`
+          : `Europa League: ${uelPhaseLabel(uelInfo.phase)}`)
+      : null;
+
+  const chance = fireChance({
+    objective,
+    score: performance.score,
+    objectivesMet,
+    badStreak: career.badStreak || 0,
+    tier: career.tier || 1
+  });
+  const roll = typeof fireRoll === 'number' ? fireRoll : Math.random();
+  const fired = chance >= 1 || (chance > 0 && roll < chance);
+
+  let repDelta = Math.round((objective.rep + performance.score * 2 + continentalRep) * 10) / 10;
+  if ((career.reputation || 0) >= 90 && (objectivesMet === 0 || position > expected)) {
+    repDelta -= 5;
+  }
+  if (fired) repDelta -= 8;
+
+  const repAfter = clampRep((career.reputation || 10) + repDelta);
+  const newTier = objective.promote ? Math.min(4, (career.tier || 1) + 1) : (career.tier || 1);
+  const maxed = isSquadMaxed(resolvedTeam, career.tier || 1);
+  const contractStart = career.contractStart || career.startedSeason || season;
+  const seasonsServed = season - contractStart + 1;
+  const contractEnd = !fired && seasonsServed >= (career.contractSeasons || CONTRACT_SEASONS);
+
+  const maxClSpots = getClSpots(career.compId);
+  const clQualified = career.div === 1 && position <= maxClSpots;
+  const uelQualified = career.div === 1 && position > maxClSpots && position <= 6;
+  const badSeason = objectivesMet === 0 || performance.score <= -2;
+  const badStreak = badSeason ? (career.badStreak || 0) + 1 : 0;
+
+  const kind = fired ? 'fired' : contractEnd ? 'renewal' : 'performance';
+  const leagueNames = Object.fromEntries(LEAGUE_IDS.map(id => [id, comps[id]?.name]));
+  const offers = (career.lastProcessedSeason === season && career.offers && career.offers.length > 0)
+    ? career.offers
+    : buildOffers({
+        comps,
+        career,
+        performance,
+        reputation: repAfter,
+        season,
+        leagueNames,
+        kind,
+        objectivesMet,
+        isSeasonEnd: true,
+        isChampion: position === 1,
+        isPromoted: career.div === 2 && position <= 3,
+        clChampion: !!clInfo?.champion,
+        uelChampion: !!uelInfo?.champion
+      });
+
+  const peRoom = Math.max(0, remainingUpgradeCost(resolvedTeam, newTier) - (career.pe || 0));
+  const peGain = maxed ? 0 : Math.min(objective.pe, peRoom);
+
+  const isChampionsWinner = Boolean(clInfo?.champion || (clResult?.includes('Champions') && clResult?.includes('Campeón')));
+  const isUelWinner = Boolean(uelInfo?.champion || (clResult?.includes('Europa League') && clResult?.includes('Campeón')));
+  const isPromoted = career.div === 2 && position <= 3;
+
+  const review = {
+    season,
+    teamName: resolvedTeam.name,
+    compName: comp?.name,
+    position,
+    expected,
+    performance: performance.label,
+    note: objective.note,
+    repDelta,
+    repAfter,
+    peGain,
+    peRoom,
+    promote: !!objective.promote,
+    newTier,
+    currentTier: career.tier || 1,
+    fired,
+    contractEnd,
+    offers,
+    clQualified,
+    uelQualified,
+    clResult,
+    objectivesMet,
+    objectivesTotal: coreObjectives.length,
+    badStreak,
+    unemployed: fired && offers.length === 0
+  };
+
+  const seasonHistoryEntry = {
+    season,
+    teamName: resolvedTeam.name,
+    compName: comp?.name,
+    div: career.div,
+    pts: resolvedTeam.pts || 0,
+    position,
+    performance: performance.label,
+    repAfter,
+    note: objective.note,
+    objectivesMet,
+    objectivesTotal: coreObjectives.length,
+    clResult,
+    promoted: isPromoted,
+    fired,
+    isLeagueChampion: position === 1,
+    isClChampion: isChampionsWinner,
+    isUelChampion: isUelWinner
+  };
+
+  return {
+    review,
+    resolvedTeam,
+    isChampionsWinner,
+    isUelWinner,
+    isPromoted,
+    seasonHistoryEntry,
+    trophyDeltas: {
+      leagues: position === 1 ? 1 : 0,
+      champions: isChampionsWinner ? 1 : 0,
+      uel: isUelWinner ? 1 : 0,
+      promotions: isPromoted ? 1 : 0
+    }
+  };
+};
+
+/**
+ * Resuelve los metadatos de contrato al aceptar una oferta sin que los fichajes
+ * de pretemporada (Sem. 1-2) o de invierno (Sem. 21-24) bloqueen el balance de fin de temporada.
+ */
+export const resolveSignedForSeasonOnOffer = ({
+  currentSeason,
+  currentWeek,
+  divisionFinished = false,
+  allLeaguesFinished = false,
+  isEndOfSeasonOffer = false,
+  prevSignedForSeason = 0
+}: {
+  currentSeason: number;
+  currentWeek: number;
+  divisionFinished?: boolean;
+  allLeaguesFinished?: boolean;
+  isEndOfSeasonOffer?: boolean;
+  prevSignedForSeason?: number;
+}) => {
+  const season = Math.max(1, Number(currentSeason) || 1);
+  const wk = Math.max(1, Number(currentWeek) || 1);
+  const isEndOfSeason = Boolean(isEndOfSeasonOffer || divisionFinished || allLeaguesFinished || wk >= 40);
+
+  if (isEndOfSeason) {
+    return {
+      isEndOfSeason: true,
+      contractStart: season + 1,
+      signedForSeason: season,
+      transferredInSeason: season
+    };
+  }
+
+  // Ventana de verano (Sem. 1-2): el técnico comienza el curso S completo en el nuevo club
+  if (wk <= 2) {
+    return {
+      isEndOfSeason: false,
+      contractStart: season,
+      signedForSeason: prevSignedForSeason || 0,
+      transferredInSeason: season
+    };
+  }
+
+  // Ventana de invierno / mitad de temporada: mantiene activo el balance al cierre de la temporada S
+  return {
+    isEndOfSeason: false,
+    contractStart: season + 1,
+    signedForSeason: prevSignedForSeason || 0,
+    transferredInSeason: season
+  };
+};
+
 
 

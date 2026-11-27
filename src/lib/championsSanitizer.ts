@@ -364,16 +364,18 @@ export const sanitizeEuropaLeagueTeams = (uelComp: any, c1Comp?: any): any => {
     });
   }
 
-  // Conservar repescados previos que sean legítimos y no colisionen con los equipos de liga
+  // Conservar repescados previos solo si C1 ya completó grupos (o no hay C1), o si son placeholders
   if (cleanRepescados.length < 8) {
     rawRepescados.forEach((r: any) => {
-      if (r && r.name && !usedNames.has(r.name) && cleanRepescados.length < 8) {
-        usedNames.add(r.name);
-        cleanRepescados.push({
-          ...r,
-          id: 17 + cleanRepescados.length,
-          isRepesca: true
-        });
+      if (!c1Comp || isC1Done || r?.isPlaceholder) {
+        if (r && r.name && !usedNames.has(r.name) && cleanRepescados.length < 8) {
+          usedNames.add(r.name);
+          cleanRepescados.push({
+            ...r,
+            id: 17 + cleanRepescados.length,
+            isRepesca: true
+          });
+        }
       }
     });
   }

@@ -15,7 +15,8 @@ import {
   isSquadMaxed, careerSpells, CONTRACT_SEASONS, CL_SPOTS, getClSpots, signingRepBonus,
   generateRumors, getRejectionReason, getMarketVacancies, SPECIAL_OFFICE_WEEKS,
   getSpecialOfficeWeeks, calculateCurrentSeasonWeek, getContractObjectivesForTeam,
-  calculateBoardConfidence, clPhaseLabel, uelPhaseLabel, getChampionsScheduledWeeks
+  calculateBoardConfidence, clPhaseLabel, uelPhaseLabel, getChampionsScheduledWeeks,
+  getTierDisplayName, getEuropaLeagueScheduledWeeks
 } from '../lib/career';
 import {
   isChampionsWeek, isEuropaLeagueWeek, getNextChampionsWeek, getNextEuropaLeagueWeek,
@@ -74,9 +75,11 @@ const strengthOf = t => (t?.att || 0) + (t?.opp || 0) + (t?.def || 0);
 /* Rumores y titulares del mundo del fútbol */
 const buildNews = ({
   managerName, teamName, rivalName, position, expected, reputation, log, tier,
-  seasonsLeft, maxed, clQualified, clPhaseLabel, division, standingsSize, compId, career
+  seasonsLeft, maxed, clQualified, clPhaseLabel, division, standingsSize, compId, career,
+  leaguePlayed = 0
 }: any = {}) => {
   const items = [];
+  const hasLeagueStarted = (leaguePlayed || 0) > 0;
   const last = log?.[0];
   if (last) {
     items.push({
@@ -88,8 +91,15 @@ const buildNews = ({
           : `Derrota ${last.gf}-${last.ga} ante ${last.rival}: la prensa pide reacción.`
     });
   }
-  if (rivalName) items.push({ tag: 'Previa', text: `Ambiente de jornada grande: ${teamName} mide fuerzas con ${rivalName}.` });
-  if (position && expected) {
+  if (rivalName) items.push({ tag: 'Previa', text: hasLeagueStarted ? `Ambiente de jornada grande: ${teamName} mide fuerzas con ${rivalName}.` : `Debut en el horizonte: ${teamName} prepara el estreno liguero ante ${rivalName}.` });
+  if (!hasLeagueStarted) {
+    items.push({
+      tag: 'Pretemporada',
+      text: expected
+        ? `Arranque de curso: las previsiones sitúan a ${teamName} en torno al ${expected}º puesto antes de la Jornada 1.`
+        : `Pretemporada en marcha: ${teamName} afina táctica y plantilla antes del debut.`
+    });
+  } else if (position && expected) {
     items.push({
       tag: 'Análisis',
       text: position < expected
@@ -101,8 +111,8 @@ const buildNews = ({
   }
 
   // Mercado: aspirar a un club mejor o riesgo real de despido
-  const overachieving = position && expected && expected - position >= 3;
-  const underachieving = position && expected && position - expected >= 3;
+  const overachieving = hasLeagueStarted && position && expected && expected - position >= 3;
+  const underachieving = hasLeagueStarted && position && expected && position - expected >= 3;
   const recentLosses = log?.slice(0, 5).filter(l => l.result === 'L').length || 0;
   if (underachieving || recentLosses >= 3) {
     items.push({
@@ -131,11 +141,17 @@ const buildNews = ({
       tag: 'Champions',
       text: `${teamName} está en la Champions global${clPhaseLabel ? ` (${clPhaseLabel})` : ''}: Europa marca la temporada.`
     });
-  } else if (division === 1 && position && position <= getClSpots(compId || career?.compId) + 2) {
+  } else if (division === 1 && hasLeagueStarted && position && position <= getClSpots(compId || career?.compId) + 2) {
     const clQuota = getClSpots(compId || career?.compId);
     items.push({
       tag: 'Champions',
       text: `La pelea por las ${clQuota} plazas de Champions está viva: ${teamName} marcha ${position}º de ${standingsSize || 20}.`
+    });
+  } else if (division === 1 && !hasLeagueStarted) {
+    const clQuota = getClSpots(compId || career?.compId);
+    items.push({
+      tag: 'Objetivo',
+      text: `Las ${clQuota} primeras plazas de la 1ª División otorgarán billete directo a la próxima Champions League.`
     });
   }
 
@@ -498,6 +514,12 @@ export const CareerView = ({
     return Boolean(uelComp?.teams?.some((t: any) => t.name === team.name));
   }, [uelComp?.teams, team?.name]);
 
+  useEffect(() => {
+    if ((compSubTab === 'cl' && !isClQualified) || (compSubTab === 'uel' && !isUelQualified)) {
+      setCompSubTab('table');
+    }
+  }, [compSubTab, isClQualified, isUelQualified]);
+
   const uelPhaseText = (uelComp?.phase === 'Terminado' || uelComp?.showWinner)
     ? 'Finalizada'
     : uelComp?.phase === 'Final'
@@ -527,6 +549,7 @@ export const CareerView = ({
   }, [currentMatchday, career.completedOfficeWeeks, totalRoundsCount]);
 
   const careerCurrentWeek = seasonState?.currentWeek || currentWeekInfo?.week || 1;
+  const displayCareerWeek = Math.min(42, Math.max(1, careerCurrentWeek));
   const isPreseasonWeek = careerCurrentWeek <= 2;
   const isBlockingOfficeWeek = false;
   const marketWindow = useMemo(() => getTransferMarketWindow(careerCurrentWeek), [careerCurrentWeek]);
@@ -618,9 +641,10 @@ export const CareerView = ({
     const d = l.filter((x: any) => x.result === 'D').length;
     const loss = l.filter((x: any) => x.result === 'L').length;
     const clMatches = l.filter((x: any) => x.isChampions).length;
+    const uelMatches = l.filter((x: any) => x.isEuropaLeague || x.isUel).length;
     const leagueMatches = l.filter((x: any) => !x.isChampions && !x.isEuropaLeague && !x.isUel).length;
     const pending = Math.max(0, totalRoundsCount - leagueMatches);
-    return { wins: w, draws: d, losses: loss, pending, clMatches, leagueMatches };
+    return { wins: w, draws: d, losses: loss, pending, clMatches, uelMatches, leagueMatches };
   }, [career.seasonLog, totalRoundsCount]);
 
   // Últimos partidos disputados por el mánager (de Liga, Champions o Europa League)
@@ -806,12 +830,16 @@ export const CareerView = ({
   const calendarMonths = useMemo(() => {
     const allTeams = (career.div === 2 ? comp?.teams2 : comp?.teams) || [];
     const clTeams = clComp?.teams || [];
+    const uelTeams = uelComp?.teams || [];
     const logMap = new Map();
     const clLogList: any[] = [];
+    const uelLogList: any[] = [];
     (career.seasonLog || []).forEach((l: any) => {
       if (l.isChampions) {
         clLogList.push(l);
-      } else if (!l.isEuropaLeague && !l.isUel) {
+      } else if (l.isEuropaLeague || l.isUel) {
+        uelLogList.push(l);
+      } else {
         logMap.set(l.matchday, l);
       }
     });
@@ -928,8 +956,39 @@ export const CareerView = ({
       }
     }
 
+    const careerUelTeam = (isUelQualified && team?.name) ? (
+      uelTeams.find((t: any) => t.name === team.name) || null
+    ) : null;
+    const isUserInUel = isUelQualified && !!careerUelTeam;
+
+    const userUelHistoryMatches: any[] = [];
+    if (Array.isArray(uelComp?.history) && careerUelTeam) {
+      const chronologicalUel = [...uelComp.history].reverse();
+      chronologicalUel.forEach((h: any) => {
+        const m = (h.results || []).find((r: any) => r.hId === careerUelTeam.id || r.aId === careerUelTeam.id);
+        if (m) {
+          const ht = uelTeams.find((t: any) => t.id === m.hId);
+          const at = uelTeams.find((t: any) => t.id === m.aId);
+          const isH = m.hId === careerUelTeam.id;
+          const myScore = isH ? m.sh : m.sa;
+          const rivalScore = isH ? m.sa : m.sh;
+          const rivalTeam = isH ? at : ht;
+          const res = myScore > rivalScore ? 'W' : myScore === rivalScore ? 'D' : 'L';
+          userUelHistoryMatches.push({
+            dayLabel: String(h.day ?? ''),
+            isHome: isH,
+            myScore,
+            rivalScore,
+            rivalTeam,
+            result: res
+          });
+        }
+      });
+    }
+
     const leagueOfficeWeeks = getSpecialOfficeWeeks(totalRoundsCount);
     const scheduledClWeeks = getChampionsScheduledWeeks(totalRoundsCount);
+    const scheduledUelWeeks = getEuropaLeagueScheduledWeeks();
     const totalSeasonWeeks = totalRoundsCount + leagueOfficeWeeks.length;
 
     const monthNames = [
@@ -1072,6 +1131,68 @@ export const CareerView = ({
           peEarned: isPlayed ? (result === 'W' ? 3 : result === 'D' ? 2 : 0) : null
         });
       }
+
+      // Si coincide con semana continental de UEFA Europa League
+      const uelScheduled = scheduledUelWeeks.find(u => u.defaultWeek === w);
+      if (uelScheduled && isUserInUel) {
+        const roundIdx = uelScheduled.uelRoundIdx;
+        const playedMatch = userUelHistoryMatches[roundIdx] || uelLogList[roundIdx];
+        let isPlayed = false;
+        let result = null;
+        let scoreText = null;
+        let uelRival: any = null;
+        let isHome = roundIdx % 2 === 0;
+        let isProbable = false;
+        let isEliminated = false;
+
+        if (playedMatch) {
+          isPlayed = true;
+          result = playedMatch.result;
+          scoreText = `${playedMatch.myScore ?? playedMatch.gf} - ${playedMatch.rivalScore ?? playedMatch.ga}`;
+          isHome = playedMatch.isHome !== undefined ? playedMatch.isHome : isHome;
+          uelRival = playedMatch.rivalTeam || (uelTeams.find((t: any) => t.name === playedMatch.rival)) || { name: 'Rival UEL', color1: '#d97706', color2: '#ea580c' };
+        } else if (uelComp?.bracket && careerUelTeam) {
+          const bracketMatches = Array.isArray(uelComp.bracket[uelScheduled.phaseName])
+            ? uelComp.bracket[uelScheduled.phaseName]
+            : [uelComp.bracket[uelScheduled.phaseName]].filter(Boolean);
+          const matchInBracket = bracketMatches.find((m: any) => m && (m.hId === careerUelTeam.id || m.aId === careerUelTeam.id));
+          if (matchInBracket) {
+            const isH = uelScheduled.isVuelta ? matchInBracket.aId === careerUelTeam.id : matchInBracket.hId === careerUelTeam.id;
+            const rId = isH ? matchInBracket.aId : matchInBracket.hId;
+            isHome = isH;
+            uelRival = uelTeams.find((t: any) => t.id === rId) || { name: 'Rival Europa League', color1: '#d97706', color2: '#ea580c' };
+          } else if (uelInfo?.eliminated) {
+            isEliminated = true;
+          } else {
+            isProbable = true;
+            uelRival = { name: 'Por Determinar (según cuadro)', color1: '#d97706', color2: '#ea580c' };
+          }
+        } else {
+          isProbable = true;
+          uelRival = { name: 'Por Determinar (según cuadro)', color1: '#d97706', color2: '#ea580c' };
+        }
+
+        allWeeksList.push({
+          weekNum: w,
+          type: 'match',
+          isSpecial: false,
+          isChampions: false,
+          isEuropaLeague: true,
+          clPhaseLabel: uelScheduled.label,
+          shortLabel: uelScheduled.shortLabel,
+          matchday: `UEL-${roundIdx + 1}`,
+          isHome,
+          rival: uelRival || { name: 'Rival Europa League', color1: '#d97706', color2: '#ea580c' },
+          played: isPlayed,
+          isEliminated,
+          isProbable,
+          eliminatedPhase: uelInfo?.phaseLabel || null,
+          result,
+          scoreText,
+          repEarned: isPlayed ? (result === 'W' ? 0.6 : result === 'D' ? 0.2 : -0.1) : null,
+          peEarned: isPlayed ? (result === 'W' ? 2 : result === 'D' ? 1 : 0) : null
+        });
+      }
     }
 
     const monthsResult: any[] = [];
@@ -1090,7 +1211,7 @@ export const CareerView = ({
     }
 
     return monthsResult;
-  }, [schedule, comp, clComp, career.div, career.teamId, career.seasonLog, totalRoundsCount, isClQualified, team]);
+  }, [schedule, comp, clComp, uelComp, career.div, career.teamId, career.seasonLog, totalRoundsCount, isClQualified, isUelQualified, uelInfo, team]);
 
   const handleApplyToJob = (v: any) => {
     if (onSubmitApplication) {
@@ -1115,15 +1236,16 @@ export const CareerView = ({
 
   // Si la liga finaliza y no quedan partidos europeos pendientes ni se ha firmado, ofrecer el aviso modal
   useEffect(() => {
-    if (divisionFinished && !hasPendingEuropeanMatches && !reviewDone && !contractSigned) {
+    if (divisionFinished && (allLeaguesFinished || careerCurrentWeek >= 40) && !hasPendingEuropeanMatches && !reviewDone && !contractSigned) {
       setShowEndSeasonModal(true);
     }
-  }, [divisionFinished, hasPendingEuropeanMatches, reviewDone, contractSigned]);
+  }, [divisionFinished, allLeaguesFinished, careerCurrentWeek, hasPendingEuropeanMatches, reviewDone, contractSigned]);
 
   const leagueOnlyLog = useMemo(() => log.filter((l: any) => !l.isChampions && !l.isEuropaLeague && !l.isUel), [log]);
   const leagueWins = team?.w ?? leagueOnlyLog.filter(l => l.result === 'W').length;
   const leagueDraws = team?.d ?? leagueOnlyLog.filter(l => l.result === 'D').length;
   const leaguePlayed = team?.p ?? leagueOnlyLog.length;
+  const hasLeagueStarted = leaguePlayed > 0;
 
   const isDroppedToUel = Boolean(
     cl?.eliminated &&
@@ -1174,9 +1296,9 @@ export const CareerView = ({
       position, expected, reputation: career.reputation, log: career.seasonLog, tier,
       seasonsLeft, maxed, clQualified: !!cl, clPhaseLabel: cl?.phaseLabel,
       division: career.div, standingsSize: standings?.length,
-      compId: career.compId, career
+      compId: career.compId, career, leaguePlayed
     }),
-    [career.manager, team?.name, rival?.name, position, expected, career.reputation, career.seasonLog, tier, seasonsLeft, maxed, cl, career.div, standings?.length, career.compId, career]
+    [career.manager, team?.name, rival?.name, position, expected, career.reputation, career.seasonLog, tier, seasonsLeft, maxed, cl, career.div, standings?.length, career.compId, career, leaguePlayed]
   );
 
   const spells = useMemo(() => careerSpells(career.seasonHistory || []), [career.seasonHistory]);
@@ -1297,7 +1419,7 @@ export const CareerView = ({
             </div>
             <h2 className='text-xl font-black uppercase italic text-white tracking-tight drop-shadow-md mt-0.5'>{team?.name}</h2>
             <p className='text-[9px] font-bold uppercase tracking-wider text-slate-300 mt-1'>
-              Tier {tier} — {TIERS[tier]?.name} · {team?.att}/{team?.opp}/{team?.def}
+              Tier {tier} — {getTierDisplayName(tier, career.div)} · {team?.att}/{team?.opp}/{team?.def}
               {activeInjury && (
                 <span className='text-red-400 font-bold ml-1.5'>
                   (Ajuste para hoy: {effectiveBase.att}/{effectiveBase.opp}/{effectiveBase.def})
@@ -1309,14 +1431,21 @@ export const CareerView = ({
         <div className='flex gap-2 mt-4'>
           <Stat label='Reputación' value={career.reputation} hint={band.label} accent='amber' />
           <Stat label='PE' value={maxed ? 'Tope' : career.pe} hint={maxed ? 'Plantilla al máximo' : 'Del club'} />
-          <Stat label='Posición' value={position ? `${position}º` : '—'} hint={`Esperado ${expected}º`} accent='blue' />
+          <Stat
+            label='Posición'
+            value={hasLeagueStarted && position ? `${position}º` : '—'}
+            hint={hasLeagueStarted ? `Esperado ${expected}º` : `Pretemp. · Prev. ${expected}º`}
+            accent='blue'
+          />
         </div>
         <div className='mt-3 bg-black/30 rounded-2xl px-4 py-3 border border-white/5 flex items-center justify-between'>
           <div>
             <p className='text-[8px] font-black uppercase tracking-widest text-slate-400'>
               Temporada {season} · Contrato: {seasonsLeft === 0 ? 'último año' : `${seasonsLeft} temporada${seasonsLeft === 1 ? '' : 's'}`}
             </p>
-            <p className='text-[10px] font-bold text-slate-200 mt-1'>{perf.label} — {objective?.note}</p>
+            <p className='text-[10px] font-bold text-slate-200 mt-1'>
+              {hasLeagueStarted ? `${perf.label} — ${objective?.note}` : `Pretemporada — Objetivo: ${objective?.note || 'Preparar el debut liguero'}`}
+            </p>
           </div>
           {divisionFinished && (
             <button
@@ -1330,9 +1459,10 @@ export const CareerView = ({
       </Panel>
 
       {/* BARRA DINÁMICA DE PROGRESO A LEYENDA (REPUTACIÓN EN TIEMPO REAL) */}
-      <div
+      <button
+        type='button'
         onClick={() => setShowLegendModal(true)}
-        className='bg-gradient-to-r from-slate-950 via-slate-900 to-amber-950/40 hover:to-amber-900/40 border border-amber-500/30 hover:border-amber-500/60 rounded-2xl p-3.5 mb-4 shadow-lg transition-all cursor-pointer group select-none'
+        className='w-full text-left bg-gradient-to-r from-slate-950 via-slate-900 to-amber-950/40 hover:to-amber-900/40 border border-amber-500/30 hover:border-amber-500/60 rounded-2xl p-3.5 mb-4 shadow-lg transition-all cursor-pointer group select-none touch-manipulation'
         title='Toca para abrir tu perfil y vitrina de trofeos de Leyenda'
       >
         <div className='flex items-center justify-between gap-2 mb-2'>
@@ -1368,7 +1498,7 @@ export const CareerView = ({
           <span>Reconocido (60)</span>
           <span className='text-yellow-400 font-bold'>Élite / Leyenda (100)</span>
         </div>
-      </div>
+      </button>
 
       {/* AVISO DE FIN DE ETAPA / DESPIDO */}
       {career.fired && (
@@ -1423,7 +1553,7 @@ export const CareerView = ({
           onClick={() => setTab('competitions')}
           icon={<Trophy size={15} className={(isChampionsDate || isEuropaDate) ? 'text-amber-400' : ''} />}
           label='Torneos'
-          badge={isClQualified ? 'UCL' : isUelQualified ? 'UEL' : (position ? `${position}º` : null)}
+          badge={isClAlive ? 'UCL' : isUelAlive ? 'UEL' : isClQualified ? 'UCL' : isUelQualified ? 'UEL' : (hasLeagueStarted && position ? `${position}º` : 'Pretemp.')}
         />
         <TabButton
           active={tab === 'market'}
@@ -1852,7 +1982,7 @@ export const CareerView = ({
                   <div className='flex items-center justify-between gap-3'>
                     <div>
                       <span className='text-[9px] font-black uppercase tracking-wider text-sky-300 block'>
-                        Semana {careerCurrentWeek} de 42 · Pretemporada
+                        Semana {displayCareerWeek} de 42 · Pretemporada
                       </span>
                       <h3 className='text-base font-black uppercase italic text-white mt-1'>
                         {careerCurrentWeek === 2
@@ -1936,7 +2066,7 @@ export const CareerView = ({
                           <Trophy size={14} className='text-amber-400' /> UEFA Champions League · {clInfo?.phaseLabel || 'Fase Continental'}
                         </p>
                         <span className='text-[8px] font-black uppercase px-2.5 py-0.5 rounded-full bg-blue-900/60 text-blue-200 border border-blue-400/40'>
-                          Semana {careerCurrentWeek} de 42
+                          Semana {displayCareerWeek} de 42
                         </span>
                       </div>
 
@@ -1997,7 +2127,7 @@ export const CareerView = ({
                           <Flame size={14} className='text-amber-400' /> UEFA Europa League · {uelPhaseLabel(uelComp?.phase)}
                         </p>
                         <span className='text-[8px] font-black uppercase px-2.5 py-0.5 rounded-full bg-amber-900/60 text-amber-200 border border-amber-400/40'>
-                          Semana {careerCurrentWeek} de 42
+                          Semana {displayCareerWeek} de 42
                         </span>
                       </div>
 
@@ -2058,7 +2188,7 @@ export const CareerView = ({
                           Próximo partido · Jornada {(career.div === 2 ? (comp?.matchday2 || 0) : (comp?.matchday || 0)) + 1} de {totalRoundsCount}
                         </p>
                         <span className='text-[8px] font-black uppercase px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 border border-white/10'>
-                          Semana {careerCurrentWeek} de 42
+                          Semana {displayCareerWeek} de 42
                         </span>
                       </div>
 
@@ -2083,7 +2213,7 @@ export const CareerView = ({
                         <div className='flex-1 text-center'>
                           <div className='relative inline-block'>
                             <Shield color1={team?.color1} color2={team?.color2} initial={team?.name} size='md' isFlag={team?.isFlag} />
-                            {position > 0 && (
+                            {hasLeagueStarted && position > 0 && (
                               <span className='absolute -bottom-1 -right-1 bg-slate-950/90 text-amber-400 border border-amber-400/40 text-[7.5px] font-black px-1.5 py-0.2 rounded-full shadow-md'>
                                 {position}º
                               </span>
@@ -2099,7 +2229,7 @@ export const CareerView = ({
                         <div className='flex-1 text-center'>
                           <div className='relative inline-block'>
                             <Shield color1={rival?.color1} color2={rival?.color2} initial={rival?.name} size='md' isFlag={rival?.isFlag} />
-                            {(() => {
+                            {hasLeagueStarted && (() => {
                               const rivalPos = (standings || []).findIndex((t: any) => t.id === rival?.id) + 1;
                               return rivalPos > 0 ? (
                                 <span className='absolute -bottom-1 -right-1 bg-slate-950/90 text-slate-300 border border-white/20 text-[7.5px] font-black px-1.5 py-0.2 rounded-full shadow-md'>
@@ -2892,7 +3022,7 @@ export const CareerView = ({
                       : 'text-slate-300 hover:bg-white/5'
                   }`}
                 >
-                  <BarChart3 size={12} /> Tabla ({position || '—'}º)
+                  <BarChart3 size={12} /> Tabla ({hasLeagueStarted && position ? `${position}º` : '—'})
                 </button>
                 <button
                   onClick={() => setCompSubTab('calendar')}
@@ -2952,6 +3082,7 @@ export const CareerView = ({
                   { key: 'TODOS', label: 'Todos', count: log.length + matchCounts.pending, color: 'bg-slate-800 text-slate-200 border-white/10' },
                   { key: 'LIGA', label: 'Liga', count: matchCounts.leagueMatches || totalRoundsCount, color: 'bg-amber-950/60 text-amber-300 border-amber-500/30' },
                   { key: 'CHAMPIONS', label: 'Champions', count: matchCounts.clMatches || 0, color: 'bg-blue-950/60 text-blue-300 border-blue-500/30' },
+                  ...((isUelQualified || (matchCounts.uelMatches || 0) > 0) ? [{ key: 'EUROPA', label: 'Europa League', count: matchCounts.uelMatches || 0, color: 'bg-amber-950/60 text-amber-300 border-amber-500/30' }] : []),
                   { key: 'VICTORIA', label: 'Victorias', count: matchCounts.wins, color: 'bg-emerald-950/60 text-emerald-300 border-emerald-500/30' },
                   { key: 'EMPATE', label: 'Empates', count: matchCounts.draws, color: 'bg-slate-900/80 text-slate-300 border-slate-700/50' },
                   { key: 'DERROTA', label: 'Derrotas', count: matchCounts.losses, color: 'bg-red-950/60 text-red-300 border-red-500/30' },
@@ -2980,8 +3111,9 @@ export const CareerView = ({
                   const filteredItems = month.items.filter(item => {
                     if (calendarFilter === 'TODOS') return true;
                     if (item.isSpecial) return false;
-                    if (calendarFilter === 'LIGA') return !item.isChampions;
+                    if (calendarFilter === 'LIGA') return !item.isChampions && !item.isEuropaLeague;
                     if (calendarFilter === 'CHAMPIONS') return item.isChampions;
+                    if (calendarFilter === 'EUROPA') return item.isEuropaLeague;
                     if (calendarFilter === 'VICTORIA') return item.result === 'W';
                     if (calendarFilter === 'EMPATE') return item.result === 'D';
                     if (calendarFilter === 'DERROTA') return item.result === 'L';
@@ -3039,19 +3171,21 @@ export const CareerView = ({
                           const isD = item.result === 'D';
                           const isL = item.result === 'L';
                           const isUCL = !!item.isChampions;
-                          const isEliminated = isUCL && item.isEliminated;
-                          const isProbable = isUCL && item.isProbable && !item.played;
+                          const isUEL = !!item.isEuropaLeague;
+                          const isContinental = isUCL || isUEL;
+                          const isEliminated = isContinental && item.isEliminated;
+                          const isProbable = isContinental && item.isProbable && !item.played;
 
                           if (isEliminated) {
                             return (
                               <div
-                                key={`ucl-elim-${item.weekNum}-${item.clPhaseLabel}`}
+                                key={`${isUEL ? 'uel' : 'ucl'}-elim-${item.weekNum}-${item.clPhaseLabel}`}
                                 className='rounded-2xl p-3 border border-red-500/20 bg-slate-950/40 space-y-1.5 opacity-80'
                               >
                                 <div className='flex items-center justify-between'>
                                   <span className='text-[8px] font-black uppercase tracking-wider flex items-center gap-1 text-slate-400'>
-                                    <Trophy size={10} className='text-slate-500' />
-                                    {item.shortLabel || 'Champions League'}
+                                    {isUEL ? <Flame size={10} className='text-slate-500' /> : <Trophy size={10} className='text-slate-500' />}
+                                    {item.shortLabel || (isUEL ? 'Europa League' : 'Champions League')}
                                   </span>
                                   <span className='text-[8px] font-black uppercase px-2 py-0.5 rounded-full bg-red-500/10 text-red-400 border border-red-500/20'>
                                     Eliminado
@@ -3075,15 +3209,21 @@ export const CareerView = ({
                           if (isProbable) {
                             return (
                               <div
-                                key={`ucl-prob-${item.weekNum}-${item.clPhaseLabel}`}
-                                className='rounded-2xl p-3 border border-blue-500/20 bg-gradient-to-br from-blue-950/20 via-slate-900/40 to-slate-900/60 space-y-1.5'
+                                key={`${isUEL ? 'uel' : 'ucl'}-prob-${item.weekNum}-${item.clPhaseLabel}`}
+                                className={`rounded-2xl p-3 border space-y-1.5 ${
+                                  isUEL
+                                    ? 'border-amber-500/20 bg-gradient-to-br from-amber-950/20 via-slate-900/40 to-slate-900/60'
+                                    : 'border-blue-500/20 bg-gradient-to-br from-blue-950/20 via-slate-900/40 to-slate-900/60'
+                                }`}
                               >
                                 <div className='flex items-center justify-between'>
-                                  <span className='text-[8px] font-black uppercase tracking-wider flex items-center gap-1 text-blue-300'>
-                                    <Trophy size={10} className='text-yellow-400' />
-                                    {item.shortLabel || 'Champions League'}
+                                  <span className={`text-[8px] font-black uppercase tracking-wider flex items-center gap-1 ${isUEL ? 'text-amber-300' : 'text-blue-300'}`}>
+                                    {isUEL ? <Flame size={10} className='text-amber-400' /> : <Trophy size={10} className='text-yellow-400' />}
+                                    {item.shortLabel || (isUEL ? 'Europa League' : 'Champions League')}
                                   </span>
-                                  <span className='text-[8px] font-black uppercase px-2 py-0.5 rounded-full bg-blue-500/10 text-blue-300 border border-blue-500/20'>
+                                  <span className={`text-[8px] font-black uppercase px-2 py-0.5 rounded-full border ${
+                                    isUEL ? 'bg-amber-500/10 text-amber-300 border-amber-500/20' : 'bg-blue-500/10 text-blue-300 border-blue-500/20'
+                                  }`}>
                                     Fecha Probable
                                   </span>
                                 </div>
@@ -3094,7 +3234,9 @@ export const CareerView = ({
                                       Sujeto a Clasificación
                                     </h5>
                                   </div>
-                                  <span className='text-[8px] font-bold text-blue-400 uppercase bg-blue-500/10 px-2 py-1 rounded-xl border border-blue-500/20'>
+                                  <span className={`text-[8px] font-bold uppercase px-2 py-1 rounded-xl border ${
+                                    isUEL ? 'text-amber-400 bg-amber-500/10 border-amber-500/20' : 'text-blue-400 bg-blue-500/10 border-blue-500/20'
+                                  }`}>
                                     Pendiente
                                   </span>
                                 </div>
@@ -3104,7 +3246,7 @@ export const CareerView = ({
 
                           return (
                             <div
-                              key={isUCL ? `ucl-${item.weekNum}-${item.clPhaseLabel}` : `match-${item.matchday}`}
+                              key={isContinental ? `${isUEL ? 'uel' : 'ucl'}-${item.weekNum}-${item.clPhaseLabel}` : `match-${item.matchday}`}
                               className={`rounded-2xl p-3 border transition-all space-y-2 ${
                                 isUCL
                                   ? item.played
@@ -3114,21 +3256,34 @@ export const CareerView = ({
                                       ? 'bg-gradient-to-br from-blue-950/40 via-slate-900/60 to-slate-900/70 border-slate-700/50'
                                       : 'bg-gradient-to-br from-blue-950/40 via-red-950/30 to-slate-900/70 border-red-500/40'
                                     : 'bg-gradient-to-br from-blue-950/40 via-indigo-950/30 to-slate-900/60 border-blue-500/30 hover:border-blue-400/50'
-                                  : item.played
-                                    ? isW
-                                      ? 'bg-emerald-950/30 border-emerald-500/30 hover:border-emerald-500/50'
-                                      : isD
-                                      ? 'bg-slate-900/60 border-slate-700/40 hover:border-slate-700/60'
-                                      : 'bg-red-950/30 border-red-500/30 hover:border-red-500/50'
-                                    : 'bg-black/30 border-white/10 hover:border-white/20'
+                                  : isUEL
+                                    ? item.played
+                                      ? isW
+                                        ? 'bg-gradient-to-br from-amber-950/40 via-emerald-950/30 to-slate-900/70 border-emerald-500/40'
+                                        : isD
+                                        ? 'bg-gradient-to-br from-amber-950/40 via-slate-900/60 to-slate-900/70 border-slate-700/50'
+                                        : 'bg-gradient-to-br from-amber-950/40 via-red-950/30 to-slate-900/70 border-red-500/40'
+                                      : 'bg-gradient-to-br from-amber-950/40 via-orange-950/30 to-slate-900/60 border-amber-500/30 hover:border-amber-400/50'
+                                    : item.played
+                                      ? isW
+                                        ? 'bg-emerald-950/30 border-emerald-500/30 hover:border-emerald-500/50'
+                                        : isD
+                                        ? 'bg-slate-900/60 border-slate-700/40 hover:border-slate-700/60'
+                                        : 'bg-red-950/30 border-red-500/30 hover:border-red-500/50'
+                                      : 'bg-black/30 border-white/10 hover:border-white/20'
                               }`}
                             >
                               <div className='flex items-center justify-between'>
-                                <span className={`text-[8px] font-black uppercase tracking-wider flex items-center gap-1 ${isUCL ? 'text-blue-300' : 'text-slate-400'}`}>
+                                <span className={`text-[8px] font-black uppercase tracking-wider flex items-center gap-1 ${isUCL ? 'text-blue-300' : isUEL ? 'text-amber-300' : 'text-slate-400'}`}>
                                   {isUCL ? (
                                     <>
                                       <Trophy size={10} className='text-yellow-400' />
                                       {item.shortLabel || 'Champions League'}
+                                    </>
+                                  ) : isUEL ? (
+                                    <>
+                                      <Flame size={10} className='text-amber-400' />
+                                      {item.shortLabel || 'Europa League'}
                                     </>
                                   ) : (
                                     `Sem. ${item.weekNum} · J${item.matchday}`
@@ -3137,11 +3292,13 @@ export const CareerView = ({
                                 <span className={`text-[8px] font-black uppercase px-2 py-0.5 rounded-full ${
                                   isUCL
                                     ? 'bg-blue-500/20 text-blue-300 border border-blue-500/40'
-                                    : item.isHome
-                                      ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
-                                      : 'bg-slate-800 text-slate-300 border border-white/10'
+                                    : isUEL
+                                      ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
+                                      : item.isHome
+                                        ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
+                                        : 'bg-slate-800 text-slate-300 border border-white/10'
                                 }`}>
-                                  {isUCL ? 'Continental' : item.isHome ? 'Casa' : 'Fuera'}
+                                  {isContinental ? 'Continental' : item.isHome ? 'Casa' : 'Fuera'}
                                 </span>
                               </div>
 
@@ -3156,7 +3313,7 @@ export const CareerView = ({
                                   />
                                   <div className='min-w-0'>
                                     <p className='text-[8px] font-bold text-slate-400 uppercase'>
-                                      {isUCL ? 'Rival Champions' : 'vs Rival'}
+                                      {isUCL ? 'Rival Champions' : isUEL ? 'Rival Europa League' : 'vs Rival'}
                                     </p>
                                     <h5 className='text-xs font-black uppercase italic text-white truncate'>
                                       {item.rival?.name}
@@ -3484,7 +3641,7 @@ export const CareerView = ({
                                     <div className='min-w-0'>
                                       <h4 className='text-xs font-black uppercase italic text-white truncate'>{v.teamName}</h4>
                                       <p className='text-[9px] font-bold uppercase text-slate-400'>
-                                        {v.compName} · {v.div === 2 ? '2ª Div' : '1ª Div'} · Tier {v.tier} ({TIERS[v.tier]?.name})
+                                        {v.compName} · {v.div === 2 ? '2ª Div' : '1ª Div'} · Tier {v.tier} ({getTierDisplayName(v.tier, v.div)})
                                       </p>
                                     </div>
                                   </div>
@@ -4124,6 +4281,7 @@ export const CareerSeasonReviewModal = ({ review, onAcceptOffer, onRenew, onStay
             )}
             {review.clResult && <p className='text-[10px] font-black uppercase italic text-blue-300 mt-2'>{review.clResult}</p>}
             {review.clQualified && <p className='text-[10px] font-black uppercase italic text-blue-400 mt-2'>Clasificado a la Champions global</p>}
+            {review.uelQualified && !review.clQualified && <p className='text-[10px] font-black uppercase italic text-amber-400 mt-2'>Clasificado a la UEFA Europa League</p>}
             {review.promote && <p className='text-[10px] font-black uppercase italic text-emerald-400 mt-2'>Ascenso a Tier {review.newTier}</p>}
             {review.fired && <p className='text-[10px] font-black uppercase italic text-red-400 mt-2 flex items-center gap-1'><AlertTriangle size={12} /> Has sido despedido</p>}
             {review.fired && (
