@@ -837,35 +837,23 @@ export const CareerChampionsHub: React.FC<CareerChampionsHubProps> = ({
                   </div>
                 </div>
 
-                {/* Panel durante semana de sorteo UEFA */}
+                {/* Panel informativo durante semana de sorteo oficial UEFA (sin manipulación) */}
                 {isDrawWeek ? (
                   <div className='space-y-3 pt-1'>
                     <div className='p-3.5 bg-gradient-to-r from-indigo-950/70 via-blue-900/60 to-purple-950/70 border border-blue-400/40 rounded-2xl space-y-2 text-left shadow-lg'>
-                      <div className='flex items-center gap-2'>
+                      <div className='flex items-center justify-between gap-2 flex-wrap'>
                         <span className='text-[8px] font-black uppercase px-2 py-0.5 rounded-md bg-amber-500/20 text-amber-300 border border-amber-500/40 flex items-center gap-1'>
-                          <Sparkles size={10} /> Semana Oficial de Sorteo UEFA · Semana {currentWeek}
+                          <Calendar size={10} /> Fecha Oficial de Sorteo UEFA · Semana {currentWeek}
+                        </span>
+                        <span className='text-[8px] font-black uppercase px-2 py-0.5 rounded-md bg-blue-500/20 text-blue-200 border border-blue-400/30 flex items-center gap-1'>
+                          <Lock size={9} /> Sorteo Automático
                         </span>
                       </div>
                       <p className='text-[10px] font-medium text-slate-200 leading-relaxed'>
                         {currentWeek === 2
-                          ? 'Sorteo oficial de la Fase de Grupos de la UEFA Champions League. Define la conformación de los 8 grupos y los rivales continentales de la temporada.'
-                          : 'Sorteo oficial de Eliminatorias Directas (Octavos de Final). Define los cruces de ida y vuelta para el camino hacia la Gran Final.'}
+                          ? 'Fecha oficial del sorteo de la Fase de Grupos de la UEFA Champions League (Semana 2). El cuadro de grupos se asigna automáticamente según el calendario UEFA.'
+                          : 'Fecha oficial del sorteo de Eliminatorias Directas (Semana 20 · Octavos de Final). Los cruces de ida y vuelta quedan definidos automáticamente según el calendario UEFA.'}
                       </p>
-                      <button
-                        onClick={() => {
-                          if (currentWeek === 20 && onPerformKnockoutDraw) {
-                            onPerformKnockoutDraw();
-                            setSubTab('bracket');
-                          } else if (onDrawChampions) {
-                            onDrawChampions(true);
-                            setSubTab('groups');
-                          }
-                        }}
-                        className='w-full py-3 mt-1 rounded-xl bg-gradient-to-r from-amber-500 via-yellow-500 to-amber-600 hover:from-amber-400 hover:to-yellow-400 text-slate-950 font-black uppercase italic text-[10px] tracking-widest active:scale-95 transition-all shadow-md flex items-center justify-center gap-2 cursor-pointer'
-                      >
-                        <Sparkles size={14} className='text-slate-950' />
-                        <span>{currentWeek === 20 ? 'Sortear Cuadro de Octavos' : 'Sortear Grupos UEFA'}</span>
-                      </button>
                     </div>
 
                     <div className='grid grid-cols-3 gap-2'>

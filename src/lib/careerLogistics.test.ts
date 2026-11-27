@@ -15,7 +15,8 @@ import {
   computeCareerSeasonEndSummary,
   resolveSignedForSeasonOnOffer,
   getTierDisplayName,
-  getEuropaLeagueScheduledWeeks
+  getEuropaLeagueScheduledWeeks,
+  shouldInterceptNewSeasonForCareerBalance
 } from './career';
 import {
   getLeagueMatchdayForWeek,
@@ -536,4 +537,340 @@ test('getTierDisplayName adapts cleanly between 1st and 2nd division and UEL sch
   assert.equal(uelWeeks.length, EUROPA_LEAGUE_MATCH_WEEKS.length);
   assert.deepEqual(uelWeeks.map(w => w.defaultWeek), EUROPA_LEAGUE_MATCH_WEEKS);
 });
+
+test('resolveCupSummaryForTeam and computeCareerSeasonEndSummary report exact eliminated phase and never false Gran Final', () => {
+  const mkLeagueComps = (club: any) => {
+    const rivals = Array.from({ length: 19 }, (_, idx) => ({
+      id: idx + 2,
+      name: `Rival ${idx + 2}`,
+      att: 3,
+      opp: 3,
+      def: 3,
+      p: 38,
+      w: 15,
+      d: 10,
+      l: 13,
+      gf: 50,
+      ga: 48,
+      pts: 55 - idx
+    }));
+    const teams = [{ ...club, id: 1, p: 38, w: 20, d: 8, l: 10, gf: 60, ga: 40, pts: 68 }, ...rivals];
+    return {
+      L1: { id: 'L1', name: 'España', type: 'league', teams, teams2: [], matchday: 38, matchday2: 0 }
+    } as Record<string, any>;
+  };
+
+  const myClub = { id: 1, name: 'Club Prueba FC', att: 4, opp: 4, def: 4 };
+  const baseComps = mkLeagueComps(myClub);
+  const careerBase = {
+    active: true,
+    manager: 'Tester',
+    compId: 'L1',
+    div: 1,
+    teamId: 1,
+    tier: 2,
+    reputation: 45,
+    pe: 5,
+    contractStart: 1,
+    contractSeasons: 2,
+    lastProcessedSeason: 0,
+    signedForSeason: 0,
+    seasonHistory: []
+  };
+
+  const teams = [
+    { id: 1, name: myClub.name },
+    { id: 2, name: 'Bayern' },
+    { id: 3, name: 'Real Madrid' },
+    { id: 4, name: 'Inter' },
+    { id: 5, name: 'Arsenal' },
+    { id: 6, name: 'PSG' }
+  ];
+
+  // Eliminated in Groups while tournament already finished (global phase = 'Terminado')
+  const clGroupsOut = {
+    phase: 'Terminado',
+    showWinner: true,
+    teams,
+    bracket: {
+      Octavos: [{ hId: 2, aId: 3, sh: 2, sa: 1 }],
+      Cuartos: [{ hId: 2, aId: 4, sh: 1, sa: 0 }],
+      Semis: [{ hId: 2, aId: 5, sh: 2, sa: 0 }],
+      Final: [{ hId: 2, aId: 6, sh: 3, sa: 1 }]
+    }
+  };
+  const grpSummary = resolveCupSummaryForTeam(clGroupsOut, myClub.name, 'C1');
+  assert.equal(grpSummary?.phase, 'groups');
+  assert.equal(grpSummary?.eliminated, true);
+  assert.equal(grpSummary?.runnerUp, false);
+
+  const seasonOutGroups = computeCareerSeasonEndSummary({
+    career: careerBase,
+    careerTeam: myClub,
+    comps: { ...baseComps, C1: clGroupsOut },
+    season: 1,
+    clInfo: grpSummary,
+    uelInfo: null,
+    fireRoll: 0.99
+  });
+  assert.equal(seasonOutGroups?.review.clResult, 'Champions: eliminado en Fase de grupos');
+  assert.equal(seasonOutGroups?.seasonHistoryEntry.clResult, 'Champions: eliminado en Fase de grupos');
+
+  // Eliminated in Octavos while tournament in Final
+  const clOctavosOut = {
+    phase: 'Final',
+    showWinner: false,
+    teams,
+    bracket: {
+      Octavos: [{ hId: 1, aId: 2, sh: 1, sa: 2 }],
+      Cuartos: [{ hId: 2, aId: 4, sh: 1, sa: 0 }],
+      Semis: [{ hId: 2, aId: 5, sh: 2, sa: 0 }],
+      Final: [{ hId: 2, aId: 6, sh: null, sa: null }]
+    }
+  };
+  const octSummary = resolveCupSummaryForTeam(clOctavosOut, myClub.name, 'C1');
+  assert.equal(octSummary?.phase, 'Octavos');
+  assert.equal(octSummary?.eliminated, true);
+
+  const seasonOutOctavos = computeCareerSeasonEndSummary({
+    career: careerBase,
+    careerTeam: myClub,
+    comps: { ...baseComps, C1: clOctavosOut },
+    season: 1,
+    clInfo: octSummary,
+    uelInfo: null,
+    fireRoll: 0.99
+  });
+  assert.equal(seasonOutOctavos?.review.clResult, 'Champions: eliminado en Octavos de final');
+
+  // Lost in the Final -> Subcampeón (Gran Final)
+  const clRunnerUp = {
+    phase: 'Terminado',
+    showWinner: true,
+    teams,
+    bracket: {
+      Octavos: [{ hId: 1, aId: 3, sh: 2, sa: 0 }],
+      Cuartos: [{ hId: 1, aId: 4, sh: 2, sa: 1 }],
+      Semis: [{ hId: 1, aId: 5, sh: 1, sa: 0 }],
+      Final: [{ hId: 2, aId: 1, sh: 2, sa: 1 }]
+    }
+  };
+  const runnerSummary = resolveCupSummaryForTeam(clRunnerUp, myClub.name, 'C1');
+  assert.equal(runnerSummary?.phase, 'Final');
+  assert.equal(runnerSummary?.runnerUp, true);
+  assert.equal(runnerSummary?.eliminated, true);
+
+  const seasonRunnerUp = computeCareerSeasonEndSummary({
+    career: careerBase,
+    careerTeam: myClub,
+    comps: { ...baseComps, C1: clRunnerUp },
+    season: 1,
+    clInfo: runnerSummary,
+    uelInfo: null,
+    fireRoll: 0.99
+  });
+  assert.equal(seasonRunnerUp?.review.clResult, '🥈 Champions: Subcampeón (Gran Final)');
+
+  // UCL repescado waiting during UEL Dieciseisavos is neither alive nor eliminated yet
+  const uelWaiting = {
+    phase: 'Dieciseisavos',
+    showWinner: false,
+    teams: [{ id: 1, name: myClub.name, isRepesca: true, clOrigin: true }, { id: 2, name: 'Roma' }, { id: 3, name: 'Sevilla' }],
+    bracket: { Dieciseisavos: [{ hId: 2, aId: 3, sh: 1, sa: 1 }] }
+  };
+  const uelWaitSummary = resolveCupSummaryForTeam(uelWaiting, myClub.name, 'C3');
+  assert.equal(uelWaitSummary?.alive, false);
+  assert.equal(uelWaitSummary?.eliminated, false);
+  assert.equal(uelWaitSummary?.phase, 'Octavos');
+});
+
+test('buildOffers blocks higher-tier, higher-class, and top-standing clubs when manager has a bad verdict', () => {
+  const mkStandingsLeague = (compId: string, name: string, teams1Cfg: any[], teams2Cfg: any[]) => ({
+    id: compId,
+    name,
+    type: 'league',
+    teams: teams1Cfg.map((cfg, idx) => ({
+      id: idx + 1,
+      name: cfg.name,
+      att: cfg.att,
+      opp: cfg.opp,
+      def: cfg.def,
+      p: 38,
+      w: 20 - idx,
+      d: 8,
+      l: 10 + idx,
+      gf: 60 - idx * 2,
+      ga: 35 + idx * 2,
+      pts: (20 - idx) * 3 + 8
+    })),
+    teams2: teams2Cfg.map((cfg, idx) => ({
+      id: 100 + idx + 1,
+      name: cfg.name,
+      att: cfg.att,
+      opp: cfg.opp,
+      def: cfg.def,
+      p: 38,
+      w: 18 - idx,
+      d: 8,
+      l: 12 + idx,
+      gf: 52 - idx * 2,
+      ga: 38 + idx * 2,
+      pts: (18 - idx) * 3 + 8
+    }))
+  });
+
+  // L6 is class C (current league), L1 is class A (higher class)
+  const myClub = { id: 5, name: 'Modesto FC', att: 2, opp: 2, def: 2 };
+  const l6Teams = Array.from({ length: 12 }, (_, i) =>
+    i === 4
+      ? myClub
+      : { name: `L6 Club ${i + 1}`, att: 2, opp: 2, def: 2 } // str = 6 -> Tier 1
+  );
+  const l6Div2 = Array.from({ length: 10 }, (_, i) => ({
+    name: `L6 D2 Club ${i + 1}`,
+    att: 1,
+    opp: 2,
+    def: 1
+  }));
+  // L1 has elite Tier 4 clubs at top and mid/bottom Tier 2-3 clubs
+  const l1Teams = Array.from({ length: 12 }, (_, i) => ({
+    name: `LaLiga Club ${i + 1}`,
+    att: i < 4 ? 5 : 3,
+    opp: i < 4 ? 5 : 3,
+    def: i < 4 ? 5 : 3
+  }));
+  const l1Div2 = Array.from({ length: 10 }, (_, i) => ({
+    name: `LaLiga2 Club ${i + 1}`,
+    att: 2,
+    opp: 2,
+    def: 2
+  }));
+
+  const comps = {
+    L6: mkStandingsLeague('L6', 'Liga C', l6Teams, l6Div2),
+    L1: mkStandingsLeague('L1', 'España', l1Teams, l1Div2)
+  };
+
+  const badOffers = buildOffers({
+    comps,
+    career: { compId: 'L6', div: 1, teamId: 5, tier: 1 },
+    performance: { score: -2, label: 'Por debajo de lo esperado' },
+    reputation: 50,
+    season: 2,
+    leagueNames: { L6: 'Liga C', L1: 'España' },
+    kind: 'renewal',
+    objectivesMet: 0,
+    isSeasonEnd: true,
+    isChampion: false,
+    isPromoted: false,
+    objective: { rep: -5, riskFire: true },
+    currentTeamStrength: 6
+  });
+
+  assert.ok(badOffers.length > 0, 'Should still offer realistic bottom/mid-table peers');
+  for (const offer of badOffers) {
+    assert.ok(offer.tier <= 1, `Expected offer tier <= 1 on bad verdict, got ${offer.tier} (${offer.teamName})`);
+    assert.notEqual(offer.compId, 'L1', `Expected no higher-class L1 offer on bad verdict, got ${offer.teamName}`);
+    const comp = comps[offer.compId as 'L6' | 'L1'];
+    const list = offer.div === 2 ? comp.teams2 : comp.teams;
+    const pos = list.findIndex((t: any) => t.name === offer.teamName) + 1;
+    if (offer.div === 1) {
+      assert.ok(pos > 6, `Expected no top-6 Div 1 club on bad verdict, got ${offer.teamName} at pos ${pos}`);
+    } else {
+      assert.ok(pos > 3, `Expected no top-3 Div 2 club on bad verdict, got ${offer.teamName} at pos ${pos}`);
+    }
+  }
+});
+
+test('shouldInterceptNewSeasonForCareerBalance only triggers inside Career Mode when season balance is pending', () => {
+  const activeCareerPending = {
+    active: true,
+    lastProcessedSeason: 0,
+    signedForSeason: 0
+  };
+
+  // Must NOT intercept outside Career Mode (Hub / general new season)
+  assert.equal(
+    shouldInterceptNewSeasonForCareerBalance({
+      targetView: undefined,
+      career: activeCareerPending,
+      hasCareerTeam: true,
+      currentSeason: 1
+    }),
+    false
+  );
+  assert.equal(
+    shouldInterceptNewSeasonForCareerBalance({
+      targetView: 'hub',
+      career: activeCareerPending,
+      hasCareerTeam: true,
+      currentSeason: 1
+    }),
+    false
+  );
+
+  // Must intercept inside Career Mode when season balance hasn't been processed/signed
+  assert.equal(
+    shouldInterceptNewSeasonForCareerBalance({
+      targetView: 'career',
+      career: activeCareerPending,
+      hasCareerTeam: true,
+      currentSeason: 1
+    }),
+    true
+  );
+
+  // Must NOT intercept once Balance was processed or contract signed for that season
+  assert.equal(
+    shouldInterceptNewSeasonForCareerBalance({
+      targetView: 'career',
+      career: { ...activeCareerPending, lastProcessedSeason: 1 },
+      hasCareerTeam: true,
+      currentSeason: 1
+    }),
+    false
+  );
+  assert.equal(
+    shouldInterceptNewSeasonForCareerBalance({
+      targetView: 'career',
+      career: { ...activeCareerPending, signedForSeason: 1 },
+      hasCareerTeam: true,
+      currentSeason: 1
+    }),
+    false
+  );
+
+  // Must intercept again on Season 2 if Season 2 hasn't been processed yet
+  assert.equal(
+    shouldInterceptNewSeasonForCareerBalance({
+      targetView: 'career',
+      career: { ...activeCareerPending, lastProcessedSeason: 1, signedForSeason: 1 },
+      hasCareerTeam: true,
+      currentSeason: 2
+    }),
+    true
+  );
+
+  // Must NOT intercept without active career / club
+  assert.equal(
+    shouldInterceptNewSeasonForCareerBalance({
+      targetView: 'career',
+      career: { active: false, lastProcessedSeason: 0 },
+      hasCareerTeam: true,
+      currentSeason: 1
+    }),
+    false
+  );
+  assert.equal(
+    shouldInterceptNewSeasonForCareerBalance({
+      targetView: 'career',
+      career: activeCareerPending,
+      hasCareerTeam: false,
+      currentSeason: 1
+    }),
+    false
+  );
+});
+
+
 

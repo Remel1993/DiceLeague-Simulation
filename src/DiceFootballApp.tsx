@@ -65,7 +65,8 @@ import {
   CL_PHASE_ORDER, UEL_PHASE_ORDER, roll1D6, getChampionsMatchKey,
   getEuropaLeagueMatchKey, repForMatch, peForResult,
   getClSpots, normalizeCareerStats, accumulateCareerStats, resolveCareerApplicationAndOffers,
-  resolveCupSummaryForTeam, computeCareerSeasonEndSummary, resolveSignedForSeasonOnOffer
+  resolveCupSummaryForTeam, computeCareerSeasonEndSummary, resolveSignedForSeasonOnOffer,
+  shouldInterceptNewSeasonForCareerBalance
 } from '@/lib/career';
 import { registerTitle, registerTitles } from '@/lib/palmares';
 import { 
@@ -430,8 +431,8 @@ function DiceFootballApp() {
     setSeasonState(s => ({ ...s, phase: 'champions' }));
   };
 
-  // Nueva temporada global (tras la Champions)
-  const startNewGlobalSeason = (targetView?: 'career' | 'hub' | null) => {
+  // Resuelve de forma síncrona todas las ligas y copas pendientes de la temporada actual sin avanzar aún de año
+  const resolveSeasonEndSnapshot = () => {
     const seasonNow = seasonState.season || 1;
     const seasonTitles: any[] = [];
     const newArchiveEntries: any[] = [];
@@ -485,7 +486,7 @@ function DiceFootballApp() {
             hTeam.pts = (hTeam.pts || 0) + (wH * 3 + dH);
 
             const wA = res.sa > res.sh ? 1 : 0;
-            const dA = res.sh === res.sa ? 1 : 0;
+            const dA = res.sa === res.sh ? 1 : 0;
             const lA = res.sa < res.sh ? 1 : 0;
             aTeam.p = (aTeam.p || 0) + 1;
             aTeam.w = (aTeam.w || 0) + wA;
@@ -507,7 +508,7 @@ function DiceFootballApp() {
       };
     };
 
-    // Si la Champions League o Europa League no han concluido todavía al reiniciar la temporada, resolverlas para coronar y archivar a sus campeones
+    // Si la Champions League o Europa League no han concluido todavía al cerrar la temporada, resolverlas para coronar y archivar a sus campeones
     let cl = comps['C1'];
     if (cl && cl.teams?.length > 0 && !cl.showWinner && cl.phase !== 'Terminado') {
       cl = simulateEntireCupToFinish(cl, 'C1');
@@ -596,7 +597,7 @@ function DiceFootballApp() {
           showWinner2: true
         };
       }
-      
+
       const snap1 = buildStandingsSnapshot(c.teams);
       const snap2 = buildStandingsSnapshot(c.teams2);
       finishedLeaguesState[id] = {
@@ -662,6 +663,73 @@ function DiceFootballApp() {
         });
       }
     });
+
+    return {
+      seasonNow,
+      cl,
+      uel,
+      finishedLeaguesState,
+      seasonTitles,
+      newArchiveEntries,
+      careerQualifiedCLName,
+      careerQualifiedUELName
+    };
+  };
+
+  // Nueva temporada global (tras la Champions)
+  const startNewGlobalSeason = (targetView?: 'career' | 'hub' | null) => {
+    const seasonNow = seasonState.season || 1;
+    const snapshot = resolveSeasonEndSnapshot();
+    const {
+      cl,
+      uel,
+      finishedLeaguesState,
+      seasonTitles,
+      newArchiveEntries,
+      careerQualifiedCLName,
+      careerQualifiedUELName
+    } = snapshot;
+
+    // Sólo en Modo Carrera: si se pulsa "Iniciar Nueva Temporada" directamente antes de ver/procesar el Balance,
+    // cerramos las competiciones del curso actual y abrimos primero el Balance de Temporada.
+    if (
+      shouldInterceptNewSeasonForCareerBalance({
+        targetView,
+        career,
+        hasCareerTeam: Boolean(careerTeam),
+        currentSeason: seasonNow
+      })
+    ) {
+      if (newArchiveEntries.length > 0) {
+        setArchive(prev => sanitizeArchive([...newArchiveEntries, ...(prev || []).filter(e => e.season !== seasonNow)]));
+      }
+      if (seasonTitles.length > 0) {
+        registerTitles(seasonTitles);
+      }
+      const finalCompsSnapshot: Record<string, any> = {
+        ...finishedLeaguesState,
+        ...(cl ? { C1: cl } : {}),
+        ...(uel ? { C3: uel } : {})
+      };
+      const finalClSummary = resolveCupSummaryForTeam(cl, careerTeam?.name, 'C1');
+      const finalUelSummary = resolveCupSummaryForTeam(uel, careerTeam?.name, 'C3');
+      setPendingNewSeasonAfterReview(true);
+      setSeasonState(s => ({
+        ...s,
+        phase: 'closing',
+        globalMatchday: Math.max(s.globalMatchday || 1, 38),
+        currentWeek: Math.max(s.currentWeek || 1, 41)
+      }));
+      openCareerReview({
+        compsOverride: finalCompsSnapshot,
+        clInfoOverride: finalClSummary,
+        uelInfoOverride: finalUelSummary,
+        commitComps: true
+      });
+      return;
+    }
+
+    setPendingNewSeasonAfterReview(false);
 
     if (newArchiveEntries.length > 0) {
       setArchive(prev => sanitizeArchive([...newArchiveEntries, ...(prev || []).filter(e => e.season !== seasonNow)]));
@@ -1395,6 +1463,7 @@ function DiceFootballApp() {
     setPastCareers(prev => prev.filter((c, i) => (typeof idOrIndex === 'number' ? i !== idOrIndex : c.id !== idOrIndex)));
   };
   const [careerReview, setCareerReview] = useState(null);
+  const [pendingNewSeasonAfterReview, setPendingNewSeasonAfterReview] = useState(false);
   const [simulationInjuryAlert, setSimulationInjuryAlert] = useState<{
     affectedAttr: 'att' | 'opp' | 'def';
     attrLabel: string;
@@ -3673,10 +3742,16 @@ function DiceFootballApp() {
 
   const careerClInfo = useMemo(() => {
     if (!careerClTeam) return null;
-    const champion = careerClWinnerId === careerClTeam.id;
+    const summary = resolveCupSummaryForTeam(clComp, careerTeam?.name, 'C1');
+    const champion = summary?.champion ?? (careerClWinnerId === careerClTeam.id);
+    const alive = summary?.alive ?? careerClAlive;
+    const eliminated = summary?.eliminated ?? (!alive && !champion);
+    const phase = summary?.phase || clComp?.phase || 'groups';
+    const phaseLabel = summary?.phaseLabel || clPhaseLabel(phase);
+    const runnerUp = summary?.runnerUp ?? Boolean(eliminated && phase === 'Final');
     const group = clComp?.groups?.find(g => g.teamIds?.includes(careerClTeam.id));
     const clMatchInfo = (() => {
-      if (!clComp || clComp.phase === 'Terminado') return { rival: null, isHome: undefined as boolean | undefined };
+      if (!clComp || !alive || clComp.phase === 'Terminado') return { rival: null, isHome: undefined as boolean | undefined };
       if (clComp.phase === 'groups') {
         if (!group) return { rival: null, isHome: undefined as boolean | undefined };
         const groupTeams = (clComp.teams || []).filter((t: any) => group.teamIds?.includes(t.id));
@@ -3703,11 +3778,12 @@ function DiceFootballApp() {
 
     return {
       season: seasonState.season || 1,
-      phase: clComp?.phase || 'groups',
-      phaseLabel: clPhaseLabel(clComp?.phase),
-      alive: careerClAlive,
+      phase,
+      phaseLabel,
+      alive,
       champion,
-      eliminated: !careerClAlive && !champion,
+      eliminated,
+      runnerUp,
       groupName: group?.name || null,
       rivalName: clMatchInfo.rival?.name || null,
       rivalTeam: clMatchInfo.rival || null,
@@ -3716,7 +3792,7 @@ function DiceFootballApp() {
       isHome: clMatchInfo.isHome,
       notQualified: false
     };
-  }, [clComp, careerClTeam, careerClAlive, careerClWinnerId, seasonState.phase, seasonState.season]);
+  }, [clComp, careerClTeam, careerTeam?.name, careerClAlive, careerClWinnerId, seasonState.phase, seasonState.season]);
 
   const uelComp = comps['C3'];
   // Siempre resolver el equipo en Europa League según el club que actualmente entrena el mánager
@@ -3745,28 +3821,36 @@ function DiceFootballApp() {
   }, [uelComp, careerUelTeam, careerUelWinnerId]);
 
   const careerUelInfo = useMemo(() => {
+    const summary = resolveCupSummaryForTeam(uelComp, careerTeam?.name, 'C3');
     if (!careerUelTeam) {
       return {
         season: seasonState.season || 1,
         alive: false,
         notQualified: true,
-        phase: uelComp?.phase || 'Dieciseisavos',
+        phase: summary?.phase || uelComp?.phase || 'Dieciseisavos',
+        phaseLabel: summary?.phaseLabel || uelPhaseLabel(uelComp?.phase || 'Dieciseisavos'),
         champion: false,
         eliminated: false,
+        runnerUp: false,
         rivalName: null,
         rivalTeam: null
       };
     }
-    const champion = careerUelWinnerId === careerUelTeam.id;
-    const phase = uelComp?.phase || 'Dieciseisavos';
+    const champion = summary?.champion ?? (careerUelWinnerId === careerUelTeam.id);
+    const alive = summary?.alive ?? careerUelAlive;
+    const eliminated = summary?.eliminated ?? (!alive && !champion);
+    const phase = summary?.phase || uelComp?.phase || 'Dieciseisavos';
+    const phaseLabel = summary?.phaseLabel || uelPhaseLabel(phase);
+    const runnerUp = summary?.runnerUp ?? Boolean(eliminated && phase === 'Final');
     const uelMatchInfo = (() => {
-      if (!uelComp || phase === 'Terminado') return { rival: null, isHome: undefined as boolean | undefined };
-      const matches = Array.isArray(uelComp.bracket?.[phase])
-        ? uelComp.bracket[phase]
-        : [uelComp.bracket?.[phase]].filter(Boolean);
+      if (!uelComp || !alive || uelComp.phase === 'Terminado') return { rival: null, isHome: undefined as boolean | undefined };
+      const globalPhase = uelComp.phase || 'Dieciseisavos';
+      const matches = Array.isArray(uelComp.bracket?.[globalPhase])
+        ? uelComp.bracket[globalPhase]
+        : [uelComp.bracket?.[globalPhase]].filter(Boolean);
       const m = matches.find((x: any) => x && (x.hId === careerUelTeam.id || x.aId === careerUelTeam.id));
       if (!m) return { rival: null, isHome: undefined as boolean | undefined };
-      const isVuelta = (uelComp.matchday || 0) % 2 !== 0 && phase !== 'Final';
+      const isVuelta = (uelComp.matchday || 0) % 2 !== 0 && globalPhase !== 'Final';
       const homeId = isVuelta ? m.aId : m.hId;
       const isHome = homeId === careerUelTeam.id;
       const rivalId = m.hId === careerUelTeam.id ? m.aId : m.hId;
@@ -3775,15 +3859,17 @@ function DiceFootballApp() {
     return {
       season: seasonState.season || 1,
       phase,
-      alive: careerUelAlive,
+      phaseLabel,
+      alive,
       champion,
-      eliminated: !careerUelAlive && !champion,
+      eliminated,
+      runnerUp,
       rivalName: uelMatchInfo.rival?.name || null,
       rivalTeam: uelMatchInfo.rival || null,
       notQualified: false,
       isHome: uelMatchInfo.isHome
     };
-  }, [uelComp, careerUelTeam, careerUelAlive, careerUelWinnerId, seasonState.season]);
+  }, [uelComp, careerUelTeam, careerTeam?.name, careerUelAlive, careerUelWinnerId, seasonState.season]);
 
   const isCareerAliveInC1 = Boolean(
     career?.active &&
@@ -3855,15 +3941,18 @@ function DiceFootballApp() {
     }
   }, [career.active, careerTeam?.name, comps['C1']?.teams, comps['C3']?.teams]);
 
-  // Inicializa o sortea la Champions League sin alterar ni terminar las ligas en juego
+  // Inicializa o sortea la Champions League sin alterar ni terminar las ligas en juego.
+  // En Modo Carrera el sorteo es automático y no manipulable si ya existen grupos definidos.
   const initOrDrawChampions = (forceDraw = false) => {
     const seasonNow = seasonState.season || 1;
     setComps(prev => {
       const next = { ...prev };
       let c1 = next['C1'];
+      const hasExistingDraw = Boolean(c1?.teams?.length && c1?.groups?.length);
+      const allowForce = forceDraw && !career.active;
 
-      // Si ya está sorteada y no se solicita un nuevo sorteo forzado, sincronizar el club activo si cambió
-      if (c1?.teams?.length && !forceDraw) {
+      // Si ya está sorteada (y en Modo Carrera siempre que exista), sincronizar el club activo sin re-sortear
+      if (hasExistingDraw && !allowForce) {
         if (career.active && careerTeam?.name) {
           const mine = c1.teams.find((t: any) => t.name === careerTeam.name);
           const targetId = mine ? mine.id : null;
@@ -3917,12 +4006,13 @@ function DiceFootballApp() {
     }
   };
 
-  // Sorteo de Cuadro de Eliminatorias (Octavos de Final)
+  // Sorteo automático de Cuadro de Eliminatorias (Octavos de Final), no manipulable en Modo Carrera si ya fue sorteado
   const performChampionsKnockoutDraw = () => {
     setComps(prev => {
       const next = { ...prev };
       let c1 = next['C1'];
       if (!c1 || !c1.groups || !c1.teams) return prev;
+      if (career.active && c1.bracket?.Octavos?.length) return prev;
       const newBracket = generateKnockoutBrackets(c1);
       if (newBracket) {
         c1 = {
@@ -3964,6 +4054,19 @@ function DiceFootballApp() {
       }
     }
   };
+
+  // Ejecución automática del sorteo de Champions League al alcanzar las fechas oficiales (Semana 2 y Semana 20)
+  useEffect(() => {
+    if (!career.active) return;
+    const wk = seasonState.currentWeek || 1;
+    const c1 = comps['C1'];
+    if (wk >= 2 && (!c1?.teams?.length || !c1?.groups?.length)) {
+      initOrDrawChampions(false);
+    } else if (wk >= 20 && c1?.groups?.length && (c1?.matchday || 0) >= 6 && !c1?.bracket?.Octavos?.length && c1?.phase !== 'Terminado') {
+      performChampionsKnockoutDraw();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [career.active, seasonState.currentWeek, comps['C1']?.teams?.length, comps['C1']?.groups?.length, comps['C1']?.matchday, comps['C1']?.bracket?.Octavos?.length, comps['C1']?.phase]);
 
   // Simula hasta el final (100% de jornadas) todas las ligas europeas pendientes,
   // únicamente cuando la temporada regular concluye o se solicita explícitamente el cierre de ligas
@@ -5573,7 +5676,11 @@ function DiceFootballApp() {
 
 
   // Balance de temporada: objetivos, reputación, PE, contrato y mercado de entrenadores
-  const buildCareerReviewSummary = (compsOverride?: Record<string, any>) => {
+  const buildCareerReviewSummary = (
+    compsOverride?: Record<string, any>,
+    clInfoOverride?: any,
+    uelInfoOverride?: any
+  ) => {
     if (!careerTeam) return null;
     const season = seasonState.season || 1;
     return computeCareerSeasonEndSummary({
@@ -5581,8 +5688,8 @@ function DiceFootballApp() {
       careerTeam,
       comps: compsOverride || comps,
       season,
-      clInfo: careerClInfo,
-      uelInfo: careerUelInfo
+      clInfo: clInfoOverride !== undefined ? clInfoOverride : careerClInfo,
+      uelInfo: uelInfoOverride !== undefined ? uelInfoOverride : careerUelInfo
     });
   };
 
@@ -5590,16 +5697,24 @@ function DiceFootballApp() {
     return buildCareerReviewSummary(compsOverride)?.review || null;
   };
 
-  const openCareerReview = () => {
+  const openCareerReview = (maybeOpts?: any) => {
     if (careerReview) return;
+    const opts =
+      maybeOpts &&
+      typeof maybeOpts === 'object' &&
+      !('nativeEvent' in maybeOpts) &&
+      !('preventDefault' in maybeOpts)
+        ? maybeOpts
+        : undefined;
     const season = seasonState.season || 1;
     const alreadySigned = career.signedForSeason === season;
     const alreadyProcessed = career.lastProcessedSeason === season || alreadySigned;
 
     // Si la división del usuario terminó antes (ligas de 18 equipos en J34) y quedan ligas de 20 equipos abiertas,
     // sincronizamos las ligas restantes antes de construir las tablas y ofertas de fin de temporada.
-    let resolvedComps = comps;
-    if (careerDivisionFinished && !allLeaguesFinished) {
+    let resolvedComps: Record<string, any> = opts?.compsOverride || comps;
+    let shouldCommitComps = Boolean(opts?.commitComps);
+    if (!opts?.compsOverride && careerDivisionFinished && !allLeaguesFinished) {
       const finishedCompsSnapshot: Record<string, any> = { ...comps };
       let changed = false;
       LEAGUE_IDS.forEach(compId => {
@@ -5634,19 +5749,28 @@ function DiceFootballApp() {
       });
       if (changed) {
         resolvedComps = finishedCompsSnapshot;
-        setComps(finishedCompsSnapshot);
+        shouldCommitComps = true;
       }
     }
 
-    const summary = buildCareerReviewSummary(resolvedComps);
+    const summary = buildCareerReviewSummary(
+      resolvedComps,
+      opts?.clInfoOverride,
+      opts?.uelInfoOverride
+    );
     if (!summary) return;
     const { review, resolvedTeam, isChampionsWinner, isUelWinner, seasonHistoryEntry, trophyDeltas } = summary;
 
+    if (!alreadyProcessed && review.fired && (career.originalTeamStats || careerTeam)) {
+      resolvedComps = restoreClubOriginalStatsInComps(resolvedComps, career.originalTeamStats, careerTeam?.name);
+      shouldCommitComps = true;
+    }
+    if (shouldCommitComps) {
+      setComps(resolvedComps);
+    }
+
     setCareerReview(alreadySigned ? { ...review, contractEnd: false, offers: [] } : review);
     if (!alreadyProcessed) {
-      if (review.fired && (career.originalTeamStats || careerTeam)) {
-        setComps(prev => restoreClubOriginalStatsInComps(prev, career.originalTeamStats, careerTeam?.name));
-      }
 
       setCareer(c => ({
         ...c,
@@ -5832,6 +5956,7 @@ function DiceFootballApp() {
       baseDist: team ? { att: team.att, opp: team.opp, def: team.def } : c.baseDist,
       tactic: team ? { att: team.att, opp: team.opp, def: team.def } : c.tactic
     }));
+    setPendingNewSeasonAfterReview(false);
     setCareerReview(null);
     setView('career');
   };
@@ -5860,13 +5985,21 @@ function DiceFootballApp() {
       lastSimulationFeedback: null,
       seasonLog: []
     }));
+    setPendingNewSeasonAfterReview(false);
     setCareerReview(null);
     setView('career');
   };
 
   const closeCareerReview = () => {
+    setPendingNewSeasonAfterReview(false);
     setCareerReview(null);
     setView('career');
+  };
+
+  const proceedNewSeasonAfterReview = () => {
+    setPendingNewSeasonAfterReview(false);
+    setCareerReview(null);
+    startNewGlobalSeason('career');
   };
 
   // Avanzar una semana de oficina (mercado o parón internacional)
@@ -9154,7 +9287,7 @@ function DiceFootballApp() {
                   onSpendPE={spendCareerPE}
                   onApplyTrainingStats={applyTrainingStats}
                   onApplyDrillResult={applyDrillResult}
-                  onOpenReview={openCareerReview}
+                  onOpenReview={() => openCareerReview()}
                   onRenameManager={renameCareerManager}
                   reviewDone={
                     career.signedForSeason === (seasonState.season || 1) ||
@@ -9298,7 +9431,15 @@ function DiceFootballApp() {
         </AnimatePresence>
         <AnimatePresence>
           {careerReview && (
-            <CareerSeasonReviewModal review={careerReview} onAcceptOffer={acceptCareerOffer} onRenew={renewCareerContract} onStay={closeCareerReview} ui={careerUi} />
+            <CareerSeasonReviewModal
+              review={careerReview}
+              onAcceptOffer={acceptCareerOffer}
+              onRenew={renewCareerContract}
+              onStay={closeCareerReview}
+              pendingNewSeason={pendingNewSeasonAfterReview}
+              onProceedNewSeason={proceedNewSeasonAfterReview}
+              ui={careerUi}
+            />
           )}
         </AnimatePresence>
         <AnimatePresence>

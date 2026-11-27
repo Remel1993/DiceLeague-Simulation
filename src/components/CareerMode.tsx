@@ -1829,24 +1829,21 @@ export const CareerView = ({
                   )}
 
                   <div className='space-y-2 pt-1'>
-                    {/* Botón de Sorteo de Champions League en Semana de Sorteo sólo durante la temporada regular */}
+                    {/* Aviso informativo de fecha oficial de Sorteo de Champions League (sin manipulación) */}
                     {isClDrawWeek && isClQualified && !championsFinished && careerCurrentWeek < 40 && (
-                      <button
-                        onClick={() => {
-                          if (careerCurrentWeek === 20 && onPerformKnockoutDraw) {
-                            onPerformKnockoutDraw();
-                          } else if (onDrawChampions) {
-                            onDrawChampions(true);
-                          }
-                          setTab('cl');
-                        }}
-                        className='w-full bg-gradient-to-r from-blue-600 via-indigo-600 to-blue-700 hover:from-blue-500 hover:to-indigo-500 text-white py-4 rounded-2xl text-[10px] font-black uppercase italic tracking-widest active:scale-95 transition-all shadow-xl flex items-center justify-center gap-2 border border-blue-400/50 cursor-pointer animate-pulse'
-                      >
-                        <Sparkles size={16} className='text-amber-300' />
-                        <span>
-                          {careerCurrentWeek === 2 ? '⭐ Sorteo Fase de Grupos UEFA' : '⭐ Sorteo Octavos de Final UEFA'} · Realizar Sorteo (Semana {careerCurrentWeek})
+                      <div className='w-full bg-blue-950/60 text-blue-100 px-4 py-3 rounded-2xl text-[9.5px] font-black uppercase italic tracking-wider flex items-center justify-between gap-2 border border-blue-400/35'>
+                        <span className='flex items-center gap-2'>
+                          <Calendar size={14} className='text-amber-300 shrink-0' />
+                          <span>
+                            {careerCurrentWeek === 2
+                              ? 'Fecha Sorteo Fase de Grupos UEFA · Semana 2'
+                              : 'Fecha Sorteo Octavos de Final UEFA · Semana 20'}
+                          </span>
                         </span>
-                      </button>
+                        <span className='text-[8px] font-black not-italic px-2 py-0.5 rounded-md bg-blue-500/20 text-blue-200 border border-blue-400/30 shrink-0'>
+                          Automático
+                        </span>
+                      </div>
                     )}
 
                     {/* Botón de Champions League cuando el equipo sigue vivo en eliminatorias activas */}
@@ -2028,8 +2025,17 @@ export const CareerView = ({
                     </button>
                   </div>
 
-                  {/* Botones ágiles para avanzar */}
-                  <div className='grid grid-cols-1 sm:grid-cols-2 gap-2'>
+                  {/* Botón ágil para avanzar (sin manipulación del sorteo UCL) */}
+                  <div className='space-y-2'>
+                    {isClDrawWeek && isClQualified && !championsFinished && (
+                      <div className='w-full bg-blue-950/60 text-blue-100 px-3.5 py-2.5 rounded-xl text-[9px] font-black uppercase italic tracking-wider flex items-center justify-between gap-2 border border-blue-400/35'>
+                        <span className='flex items-center gap-1.5'>
+                          <Calendar size={13} className='text-amber-300 shrink-0' />
+                          Fecha Oficial Sorteo UCL · Semana {careerCurrentWeek}
+                        </span>
+                        <span className='text-[8px] font-black not-italic text-blue-300'>Automático</span>
+                      </div>
+                    )}
                     <button
                       onClick={() => {
                         if (onAdvanceOfficeWeek) {
@@ -2042,17 +2048,6 @@ export const CareerView = ({
                     >
                       <FastForward size={15} /> Avanzar Semana {careerCurrentWeek} → {careerCurrentWeek + 1}
                     </button>
-                    {isClDrawWeek && isClQualified && !championsFinished && (
-                      <button
-                        onClick={() => {
-                          if (onDrawChampions) onDrawChampions(true);
-                          setTab('cl');
-                        }}
-                        className='w-full bg-gradient-to-r from-blue-600 to-cyan-600 hover:from-blue-500 hover:to-cyan-500 text-white py-3.5 rounded-2xl text-[10px] font-black uppercase italic tracking-widest active:scale-95 transition-all shadow-xl flex items-center justify-center gap-2 border border-blue-400/40'
-                      >
-                        <Sparkles size={15} className='text-amber-300' /> Sorteo UCL
-                      </button>
-                    )}
                   </div>
                 </Panel>
 
@@ -4224,7 +4219,7 @@ export const CareerView = ({
 };
 
 /* ========================== BALANCE DE TEMPORADA ========================== */
-export const CareerSeasonReviewModal = ({ review, onAcceptOffer, onRenew, onStay, ui }) => {
+export const CareerSeasonReviewModal = ({ review, onAcceptOffer, onRenew, onStay, pendingNewSeason = false, onProceedNewSeason, ui }: { review: any; onAcceptOffer: any; onRenew: any; onStay: any; pendingNewSeason?: boolean; onProceedNewSeason?: () => void; ui: any }) => {
   const { Shield } = ui || {};
   const [pendingOffer, setPendingOffer] = useState(null);
   const [confirmRenew, setConfirmRenew] = useState(false);
@@ -4348,6 +4343,14 @@ export const CareerSeasonReviewModal = ({ review, onAcceptOffer, onRenew, onStay
 
           {/* ACCIONES PRINCIPALES Y BOTÓN ATRÁS GARANTIZADO */}
           <div className='space-y-2 pt-2'>
+            {pendingNewSeason && !review.fired && onProceedNewSeason && (
+              <button
+                onClick={onProceedNewSeason}
+                className='w-full bg-gradient-to-r from-amber-500 to-yellow-600 hover:from-amber-400 hover:to-yellow-500 text-slate-950 py-3.5 rounded-2xl text-[10px] font-black uppercase italic tracking-widest shadow-xl active:scale-95 transition-all flex items-center justify-center gap-1.5 cursor-pointer'
+              >
+                <RotateCcw size={14} /> {review.contractEnd ? `Decidir más tarde · Iniciar Temporada ${review.season + 1}` : `Iniciar Temporada ${review.season + 1}`}
+              </button>
+            )}
             {review.fired ? (
               <button
                 onClick={onStay}
@@ -4357,9 +4360,11 @@ export const CareerSeasonReviewModal = ({ review, onAcceptOffer, onRenew, onStay
                 {review.offers?.length > 0 ? 'Ver Buzón / Buscar Nuevo Club' : 'Buscar otro proyecto desde cero'}
               </button>
             ) : (
-              <button onClick={onStay} className='w-full bg-slate-800 hover:bg-slate-700 text-white py-3.5 rounded-2xl text-[10px] font-black uppercase italic tracking-widest active:scale-95 transition-all'>
-                {review.contractEnd ? 'Decidir más tarde' : 'Continuar en el club'}
-              </button>
+              !pendingNewSeason && (
+                <button onClick={onStay} className='w-full bg-slate-800 hover:bg-slate-700 text-white py-3.5 rounded-2xl text-[10px] font-black uppercase italic tracking-widest active:scale-95 transition-all'>
+                  {review.contractEnd ? 'Decidir más tarde' : 'Continuar en el club'}
+                </button>
+              )
             )}
 
             <button
