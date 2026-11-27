@@ -48,7 +48,7 @@ import {
   isWorldCupMatchWeek, getNextWorldCupWeek,
   getWeekForLeagueMatchday, getLeagueMatchdayForWeek,
   getExpectedCupMatchdayForWeek, getLatestExpectedCupMatchdayUpToWeek, getCompetitionWeekStatus,
-  isTransferMarketOpen, findNextPlayableWeek
+  isTransferMarketOpen, getTransferMarketNotice, getWeekTransitionMilestone, findNextPlayableWeek
 } from '@/lib/seasonCalendar';
 import { sanitizeChampionsBracket, syncChampionsRepescadosToUEL, sanitizeEuropaLeagueTeams } from '@/lib/championsSanitizer';
 import { ALL_WORLD_CUP_TEAMS, buildDynamicWCPool } from '@/lib/worldCup';
@@ -310,7 +310,32 @@ function DiceFootballApp() {
   });
 
   const [isSeasonCalendarOpen, setIsSeasonCalendarOpen] = useState(false);
-  const [milestoneToast, setMilestoneToast] = useState<{ title: string; desc?: string; week: number } | null>(null);
+  const [milestoneToast, setMilestoneToast] = useState<{ title: string; desc?: string; week: number; isMarket?: boolean } | null>(() => {
+    const initialWk = seasonState?.currentWeek || 1;
+    const marketNotice = getTransferMarketNotice(initialWk);
+    if (marketNotice?.type === 'OPENING') {
+      return {
+        title: marketNotice.title,
+        desc: marketNotice.desc,
+        week: initialWk,
+        isMarket: true
+      };
+    }
+    return null;
+  });
+
+  const notifyWeekEntry = (nextWk: number) => {
+    if (nextWk > 42) {
+      setMilestoneToast(null);
+      return;
+    }
+    const milestone = getWeekTransitionMilestone(nextWk);
+    if (milestone) {
+      setMilestoneToast(milestone);
+    } else {
+      setMilestoneToast(prev => (prev && prev.week !== nextWk ? null : prev));
+    }
+  };
 
   useEffect(() => { try { window.localStorage.setItem(SEASON_KEY, JSON.stringify(seasonState)); } catch(e){} }, [seasonState]);
 
@@ -480,8 +505,11 @@ function DiceFootballApp() {
       };
     };
 
-    // Si la Champions League finalizó o tiene final definida, asegurar el registro del campeón en el palmarés
-    const cl = comps['C1'];
+    // Si la Champions League o Europa League no han concluido todavía al reiniciar la temporada, resolverlas para coronar y archivar a sus campeones
+    let cl = comps['C1'];
+    if (cl && cl.teams?.length > 0 && !cl.showWinner && cl.phase !== 'Terminado') {
+      cl = simulateEntireCupToFinish(cl, 'C1');
+    }
     if (cl) {
       const final = cl.bracket?.Final?.[0] || cl.bracket?.Final;
       if (final && final.sh !== null && final.sh !== undefined) {
@@ -510,8 +538,14 @@ function DiceFootballApp() {
       }
     }
 
-    // Si la UEFA Europa League finalizó o tiene final definida, asegurar el registro del campeón en el palmarés
-    const uel = comps['C3'];
+    // Si la UEFA Europa League finalizó o quedó inconclusa, asegurar su resolución y registro en el palmarés
+    let uel = comps['C3'];
+    if (uel && cl && Array.isArray(cl.groups)) {
+      uel = syncChampionsRepescadosToUEL(cl, uel);
+    }
+    if (uel && uel.teams?.length > 0 && !uel.showWinner && uel.phase !== 'Terminado') {
+      uel = simulateEntireCupToFinish(uel, 'C3', cl);
+    }
     if (uel) {
       const final = uel.bracket?.Final?.[0] || uel.bracket?.Final;
       if (final && final.sh !== null && final.sh !== undefined) {
@@ -776,6 +810,7 @@ function DiceFootballApp() {
     }
 
     setSeasonState({ season: seasonNow + 1, globalMatchday: 1, currentWeek: 1, phase: 'leagues' });
+    notifyWeekEntry(1);
     setCareer(c => {
       if (!c.active) return c;
       let updatedDiv = c.div;
@@ -959,6 +994,25 @@ function DiceFootballApp() {
       if (rollTimeoutRef.current) clearTimeout(rollTimeoutRef.current);
     };
   }, []);
+
+  const cancelActiveMatch = () => {
+    if (rollIntervalRef.current) {
+      clearInterval(rollIntervalRef.current);
+      rollIntervalRef.current = null;
+    }
+    if (rollTimeoutRef.current) {
+      clearTimeout(rollTimeoutRef.current);
+      rollTimeoutRef.current = null;
+    }
+    rollingRef.current = false;
+    setRolling(false);
+    setMatchState(null);
+    if (view === 'careerMatch') {
+      setView('career');
+    } else {
+      setCompView('main');
+    }
+  };
 
   const startMatch = (homeId, awayId, isDiv2Context) => {
     if (rollIntervalRef.current) { clearInterval(rollIntervalRef.current); rollIntervalRef.current = null; }
@@ -1547,6 +1601,15 @@ function DiceFootballApp() {
   const openCareer = () => {
     if (career.active && careerTeam) setView('career');
     else setView('careerSelect');
+  };
+
+  const openCareerMarket = () => {
+    if (career.active && careerTeam) {
+      setCareerTab('jobs');
+      setView('career');
+    } else {
+      setView('careerSelect');
+    }
   };
 
   const setupVillarrealScenario = () => {
@@ -2189,7 +2252,6 @@ function DiceFootballApp() {
     const userPendingClThisWeek = hasChampions && isCareerAliveInC1 && ((comps['C1']?.matchday || 0) < (getExpectedCupMatchdayForWeek('C1', currentWk) ?? 99));
     const userPendingUelThisWeek = hasEuropa && isCareerAliveInC3 && ((comps['C3']?.matchday || 0) < (getExpectedCupMatchdayForWeek('C3', currentWk) ?? 99));
 
-    // Si ya no quedan compromisos pendientes del usuario en esta semana, avanzar la semana y actualizar la jornada global
     if (advanceSeasonWeek && !userPendingClThisWeek && !userPendingUelThisWeek) {
       const nextWk = Math.min(43, currentWk + 1);
       const nextGlobalMd = getLeagueMatchdayForWeek(nextWk) || Math.min(38, targetLeagueMd + 1);
@@ -2198,6 +2260,7 @@ function DiceFootballApp() {
         currentWeek: nextWk,
         globalMatchday: nextGlobalMd
       }));
+      notifyWeekEntry(nextWk);
     }
 
     const ownStrength = cleanBase.att + cleanBase.opp + cleanBase.def;
@@ -2453,10 +2516,10 @@ function DiceFootballApp() {
       careerTeam &&
       careerRival &&
       !careerDivisionFinished &&
+      currentWk >= 3 &&
       currentWk <= 40 &&
       (hasLeague || !weekData) &&
-      careerMd < (expLeagueMd ?? (careerMd + 1)) &&
-      !(currentWk <= 2 && !(career.completedOfficeWeeks || []).includes(currentWk))
+      careerMd < (expLeagueMd ?? (careerMd + 1))
     );
 
     // Si confluyen compromisos europeos o la semana no corresponde a liga pendiente, delegar a simulateSeasonWeek
@@ -2639,18 +2702,18 @@ function DiceFootballApp() {
       ((comps['C3']?.matchday || 0) < latestExpUel)
     );
 
-    // Si hay partidos continentales pendientes para el mánager, se resuelven de forma estricta primero
-    if (userPendingCl) {
+    // Si el mánager tiene compromiso europeo pero aún falta rival/sorteo por inicializar, usar el flujo dedicado; de lo contrario, resolver todo simultáneamente en esta semana
+    if (userPendingCl && (!careerClTeam || !careerClInfo?.rivalTeam)) {
       simulateCareerChampionsMatch();
       return;
     }
-    if (userPendingUel) {
+    if (userPendingUel && (!careerUelTeam || !careerUelInfo?.rivalTeam)) {
       simulateCareerUelMatch();
       return;
     }
 
     const careerMd = (career.div === 2 ? comps[career.compId]?.matchday2 : comps[career.compId]?.matchday) || 0;
-    const userPendingLeague = (hasLeague || !weekData) && career?.active && careerTeam && careerFixture && !careerDivisionFinished && (careerMd < (expLeagueMd ?? (careerMd + 1))) && currentWk <= 40;
+    const userPendingLeague = (hasLeague || !weekData) && career?.active && careerTeam && careerFixture && !careerDivisionFinished && (careerMd < (expLeagueMd ?? (careerMd + 1))) && currentWk >= 3 && currentWk <= 40;
 
     // Preparación y resolución simultánea de los compromisos del mánager en esta semana
     let leagueMatchFeedback: any = null;
@@ -2794,11 +2857,40 @@ function DiceFootballApp() {
 
     // 2. Partido de Champions League del mánager (si confluye esta semana)
     if (userPendingCl && careerClTeam && careerClInfo?.rivalTeam) {
+      const baseClStats = {
+        att: Math.max(career.baseDist?.att || 1, careerTeam?.att || careerClTeam.att || 1),
+        opp: Math.max(career.baseDist?.opp || 1, careerTeam?.opp || careerClTeam.opp || 1),
+        def: Math.max(career.baseDist?.def || 1, careerTeam?.def || careerClTeam.def || 1)
+      };
+      const clTactic = career.tactic ? { ...career.tactic } : { ...baseClStats };
+      const clInjury = career.activeInjury && career.activeInjury.matchKey === currentMatchKey ? career.activeInjury : null;
+      if (clInjury?.attr) {
+        clTactic[clInjury.attr] = Math.max(1, (clTactic[clInjury.attr] || baseClStats[clInjury.attr] || 1) - (clInjury.penalty || 1));
+      }
+      const myClResolved = { ...careerClTeam, att: clTactic.att, opp: clTactic.opp, def: clTactic.def };
       const clRival = careerClInfo.rivalTeam;
       const isClHome = Boolean(careerClInfo.isHome ?? true);
-      const clHTeam = isClHome ? careerClTeam : clRival;
-      const clATeam = isClHome ? clRival : careerClTeam;
+      const clHTeam = isClHome ? myClResolved : clRival;
+      const clATeam = isClHome ? clRival : myClResolved;
       const { sh: clSh, sa: clSa } = simMatchGoals(clHTeam?.opp, clHTeam?.att, clATeam?.def, clATeam?.opp, clATeam?.att, clHTeam?.def);
+
+      let clPenH: number | null = null;
+      let clPenA: number | null = null;
+      const clPhaseNow = clComp?.phase || 'groups';
+      const isClVuelta = clPhaseNow !== 'groups' && clPhaseNow !== 'Final' && ((clComp?.matchday || 0) % 2 !== 0);
+      if (clPhaseNow !== 'groups') {
+        const bList = Array.isArray(clComp?.bracket?.[clPhaseNow]) ? clComp.bracket[clPhaseNow] : [clComp?.bracket?.[clPhaseNow]].filter(Boolean);
+        const bMatch = bList.find((m: any) => m && (m.hId === careerClTeam.id || m.aId === careerClTeam.id));
+        const leg1H = bMatch?.sh || 0;
+        const leg1A = bMatch?.sa || 0;
+        const isClTie = clPhaseNow === 'Final' ? (clSh === clSa) : isClVuelta ? ((leg1H + clSa) === (leg1A + clSh)) : false;
+        if (isClTie) {
+          const penRes = simPenaltyShootout(clHTeam?.att || 1, clATeam?.def || 1, clATeam?.att || 1, clHTeam?.def || 1);
+          clPenH = penRes.scoreH;
+          clPenA = penRes.scoreA;
+        }
+      }
+
       const myClGf = isClHome ? clSh : clSa;
       const myClGa = isClHome ? clSa : clSh;
       const clRes = myClGf > myClGa ? 'W' : myClGf === myClGa ? 'D' : 'L';
@@ -2809,7 +2901,9 @@ function DiceFootballApp() {
         homeId: clHTeam.id,
         awayId: clATeam.id,
         sh: clSh,
-        sa: clSa
+        sa: clSa,
+        penH: clPenH,
+        penA: clPenA
       };
 
       totalSimPe += clPe;
@@ -2855,11 +2949,38 @@ function DiceFootballApp() {
 
     // 3. Partido de UEFA Europa League del mánager (si confluye esta semana)
     if (userPendingUel && careerUelTeam && careerUelInfo?.rivalTeam) {
+      const baseUelStats = {
+        att: Math.max(career.baseDist?.att || 1, careerTeam?.att || careerUelTeam.att || 1),
+        opp: Math.max(career.baseDist?.opp || 1, careerTeam?.opp || careerUelTeam.opp || 1),
+        def: Math.max(career.baseDist?.def || 1, careerTeam?.def || careerUelTeam.def || 1)
+      };
+      const uelTactic = career.tactic ? { ...career.tactic } : { ...baseUelStats };
+      const uelInjury = career.activeInjury && career.activeInjury.matchKey === currentMatchKey ? career.activeInjury : null;
+      if (uelInjury?.attr) {
+        uelTactic[uelInjury.attr] = Math.max(1, (uelTactic[uelInjury.attr] || baseUelStats[uelInjury.attr] || 1) - (uelInjury.penalty || 1));
+      }
+      const myUelResolved = { ...careerUelTeam, att: uelTactic.att, opp: uelTactic.opp, def: uelTactic.def };
       const uelRival = careerUelInfo.rivalTeam;
       const isUelHome = Boolean(careerUelInfo.isHome ?? true);
-      const uelHTeam = isUelHome ? careerUelTeam : uelRival;
-      const uelATeam = isUelHome ? uelRival : careerUelTeam;
+      const uelHTeam = isUelHome ? myUelResolved : uelRival;
+      const uelATeam = isUelHome ? uelRival : myUelResolved;
       const { sh: uelSh, sa: uelSa } = simMatchGoals(uelHTeam?.opp, uelHTeam?.att, uelATeam?.def, uelATeam?.opp, uelATeam?.att, uelHTeam?.def);
+
+      let uelPenH: number | null = null;
+      let uelPenA: number | null = null;
+      const uelPhaseNow = uelComp?.phase || 'Dieciseisavos';
+      const isUelVuelta = uelPhaseNow !== 'Final' && ((uelComp?.matchday || 0) % 2 !== 0);
+      const uelBList = Array.isArray(uelComp?.bracket?.[uelPhaseNow]) ? uelComp.bracket[uelPhaseNow] : [uelComp?.bracket?.[uelPhaseNow]].filter(Boolean);
+      const uelBMatch = uelBList.find((m: any) => m && (m.hId === careerUelTeam.id || m.aId === careerUelTeam.id));
+      const uelLeg1H = uelBMatch?.sh || 0;
+      const uelLeg1A = uelBMatch?.sa || 0;
+      const isUelTie = uelPhaseNow === 'Final' ? (uelSh === uelSa) : isUelVuelta ? ((uelLeg1H + uelSa) === (uelLeg1A + uelSh)) : false;
+      if (isUelTie) {
+        const penRes = simPenaltyShootout(uelHTeam?.att || 1, uelATeam?.def || 1, uelATeam?.att || 1, uelHTeam?.def || 1);
+        uelPenH = penRes.scoreH;
+        uelPenA = penRes.scoreA;
+      }
+
       const myUelGf = isUelHome ? uelSh : uelSa;
       const myUelGa = isUelHome ? uelSa : uelSh;
       const uelRes = myUelGf > myUelGa ? 'W' : myUelGf === myUelGa ? 'D' : 'L';
@@ -2870,7 +2991,9 @@ function DiceFootballApp() {
         homeId: uelHTeam.id,
         awayId: uelATeam.id,
         sh: uelSh,
-        sa: uelSa
+        sa: uelSa,
+        penH: uelPenH,
+        penA: uelPenA
       };
 
       totalSimPe += uelPe;
@@ -2913,19 +3036,6 @@ function DiceFootballApp() {
         peGained: uelPe,
         repGained: uelRep
       };
-    }
-
-    if (weekData) {
-      const fixtures = weekData.fixtures || [];
-      const milestoneFixtures = fixtures.filter(f => !f.esPartido);
-      if (milestoneFixtures.length > 0) {
-        const topMilestone = milestoneFixtures[0];
-        setMilestoneToast({
-          title: topMilestone.ronda,
-          desc: topMilestone.desc || topMilestone.title || '',
-          week: currentWk
-        });
-      }
     }
 
     let clWinnerToArchive: any = null;
@@ -3278,6 +3388,7 @@ function DiceFootballApp() {
       if (uelWinnerToArchive && finishedUelComp) {
         archiveCompetition('C3', 1, uelWinnerToArchive, finishedUelComp, true);
       }
+      setMilestoneToast(null);
       setSeasonState(s => ({
         ...s,
         currentWeek: 43,
@@ -3294,6 +3405,7 @@ function DiceFootballApp() {
       currentWeek: nextWk,
       globalMatchday: nextGlobalMd
     }));
+    notifyWeekEntry(nextWk);
   };
 
   const simulateUntilNextMatch = () => {
@@ -3349,11 +3461,22 @@ function DiceFootballApp() {
           });
         }
         const targetSem = getSemanaCalendario(targetWk);
-        setMilestoneToast({
-          title: `Avance rápido (${skippedWeeks} sem.) · Semana ${targetWk}`,
-          desc: targetSem?.fixtures?.find(f => f.esPartido)?.title || 'Tu próximo partido está listo para disputarse.',
-          week: targetWk
-        });
+        const targetMarketNotice = getTransferMarketNotice(targetWk);
+        if (targetMarketNotice) {
+          setMilestoneToast({
+            title: targetMarketNotice.title,
+            desc: targetMarketNotice.desc,
+            week: targetWk,
+            isMarket: true
+          });
+        } else {
+          setMilestoneToast({
+            title: `Avance rápido (${skippedWeeks} sem.) · Semana ${targetWk}`,
+            desc: targetSem?.fixtures?.find(f => f.esPartido)?.title || 'Tu próximo partido está listo para disputarse.',
+            week: targetWk,
+            isMarket: false
+          });
+        }
         setSeasonState(s => ({
           ...s,
           currentWeek: targetWk,
@@ -4209,6 +4332,7 @@ function DiceFootballApp() {
         currentWeek: nextWk,
         globalMatchday: nextGlobalMd
       }));
+      notifyWeekEntry(nextWk);
     }
 
     setMatchState(null);
@@ -4782,6 +4906,7 @@ function DiceFootballApp() {
         currentWeek: nextWk,
         globalMatchday: nextGlobalMd
       }));
+      notifyWeekEntry(nextWk);
     }
 
     setMatchState(null);
@@ -5719,10 +5844,12 @@ function DiceFootballApp() {
         pendingAppResolutionModal: resolvedAppState.appResolutionModal || c.pendingAppResolutionModal
       };
     });
+    const nextWk = Math.min(43, (seasonState.currentWeek || 1) + 1);
     setSeasonState(s => ({
       ...s,
       currentWeek: Math.min(43, (s.currentWeek || 1) + 1)
     }));
+    notifyWeekEntry(nextWk);
   };
 
   // Postulación activa a un club vacante (máximo 1 activa, sólo en las 2 ventanas anuales: Sem. 1-2 y Sem. 21-24)
@@ -6132,6 +6259,7 @@ function DiceFootballApp() {
         currentWeek: nextWk,
         globalMatchday: nextGlobalMd
       }));
+      notifyWeekEntry(nextWk);
     }
   };
 
@@ -6269,6 +6397,7 @@ function DiceFootballApp() {
         currentWeek: nextWk,
         globalMatchday: nextGlobalMd
       }));
+      notifyWeekEntry(nextWk);
 
     } else {
        processCupRound(matchState);
@@ -8719,14 +8848,21 @@ function DiceFootballApp() {
       return (
         <div className='flex-grow flex flex-col px-4'>
         <div className='flex justify-between items-center mb-4'>
-          <button onClick={() => setCompView('main')} className='p-2 bg-slate-900/30 backdrop-blur-md border border-white/10 rounded-xl text-slate-200 active:scale-95 transition-all'><ChevronLeft /></button>
+          <button
+            onClick={cancelActiveMatch}
+            aria-label='Atrás'
+            className='min-h-[44px] px-3 py-2 bg-[#0E1730]/85 hover:bg-slate-800 backdrop-blur-md border border-sky-400/25 rounded-xl text-slate-100 active:scale-95 transition-all flex items-center gap-1 text-[10px] font-black uppercase italic tracking-wider'
+          >
+            <ChevronLeft size={16} />
+            <span>Atrás</span>
+          </button>
           <div className='flex flex-col items-center gap-1'>
             <div className='px-4 py-1 bg-red-900/60 backdrop-blur-md rounded-full text-[9px] font-black uppercase italic border border-red-500/20 text-red-200 shadow-sm'>En Vivo</div>
             <span className='text-[8px] font-black uppercase italic text-slate-300 tracking-wider'>
               {activeComp.phase === 'Final' ? '🏆 Gran Final' : activeComp.phase === 'TercerPuesto' ? '🥉 3º Puesto' : isLeague || activeComp.phase === 'groups' ? `📅 Jornada ${currentMatchday + 1}` : `⚔️ ${activeComp.phase}${activeCompId === 'C1' ? (activeComp.matchday % 2 === 0 ? ' — Ida' : ' — Vuelta') : ''}`}
             </span>
           </div>
-          <div className='w-10'></div>
+          <div className='w-16'></div>
         </div>
 
         <div className='bg-slate-900/40 backdrop-blur-md rounded-[2.5rem] p-6 mb-4 border-b-4 border-slate-800 relative shadow-xl'>
@@ -8862,6 +8998,7 @@ function DiceFootballApp() {
               <HubView
                 career={career}
                 onOpenCareer={openCareer}
+                onOpenCareerMarket={openCareerMarket}
                 setView={setView}
                 setActiveCompId={setActiveCompId}
                 setCompView={setCompView}
@@ -8973,10 +9110,12 @@ function DiceFootballApp() {
                       }
                       return next;
                     });
+                    const nextWk = Math.min(43, Math.max(39, (seasonState.currentWeek || 1) + 1));
                     setSeasonState(s => ({
                       ...s,
-                      currentWeek: Math.min(43, Math.max(39, (s.currentWeek || 1) + 1))
+                      currentWeek: nextWk
                     }));
+                    notifyWeekEntry(nextWk);
                   }}
                   onPlayChampionsMatch={startCareerChampionsMatch}
                   onSimulateChampionsMatch={simulateCareerChampionsMatch}
@@ -9024,7 +9163,7 @@ function DiceFootballApp() {
           {view === 'careerMatch' && (
             <motion.div key='careerMatch' className='flex-grow flex flex-col' initial={{ scale: 0.95, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ opacity: 0 }}>
               {matchState ? (
-                <CareerMatchView matchState={matchState} rolling={rolling} onRoll={handleRoll} onFinish={finishCareerMatchday} ui={careerUi} />
+                <CareerMatchView matchState={matchState} rolling={rolling} onRoll={handleRoll} onFinish={finishCareerMatchday} onBack={cancelActiveMatch} ui={careerUi} />
               ) : (
                 <div className='flex-grow flex flex-col items-center justify-center text-center p-8 space-y-4'>
                   <p className='text-xs font-black uppercase italic text-slate-300'>No hay ningún partido activo en curso.</p>
@@ -9043,6 +9182,7 @@ function DiceFootballApp() {
               <HubView
                 career={career}
                 onOpenCareer={openCareer}
+                onOpenCareerMarket={openCareerMarket}
                 setView={setView}
                 setActiveCompId={setActiveCompId}
                 setCompView={setCompView}

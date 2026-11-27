@@ -22,7 +22,7 @@ import {
   isChampionsDrawWeek, isChampionsMatchWeek, isEuropaLeagueDrawWeek, isEuropaLeagueMatchWeek,
   getNextEuropaLeagueMatchWeek, getExpectedCupMatchdayForWeek, getLatestExpectedCupMatchdayUpToWeek,
   getLeagueMatchdayForWeek, getSemanaCalendario,
-  isTransferMarketOpen, getTransferMarketWindow, TRANSFER_WINDOWS
+  isTransferMarketOpen, getTransferMarketWindow, getTransferMarketNotice, TRANSFER_WINDOWS
 } from '../lib/seasonCalendar';
 import { TrainingModal } from './TrainingModal';
 import { TrainingDrillModal } from './TrainingDrillModal';
@@ -530,6 +530,7 @@ export const CareerView = ({
   const isPreseasonWeek = careerCurrentWeek <= 2;
   const isBlockingOfficeWeek = false;
   const marketWindow = useMemo(() => getTransferMarketWindow(careerCurrentWeek), [careerCurrentWeek]);
+  const marketNotice = useMemo(() => getTransferMarketNotice(careerCurrentWeek), [careerCurrentWeek]);
   const isMarketOpen = isTransferMarketOpen(careerCurrentWeek);
   const isClDrawWeek = isChampionsDrawWeek(careerCurrentWeek);
   const isClMatchWeek = isChampionsMatchWeek(careerCurrentWeek);
@@ -1469,6 +1470,39 @@ export const CareerView = ({
         <motion.div key={tab} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }} className='flex-grow space-y-4'>
           {tab === 'main' && (
             <>
+              {/* AVISO DE VENTANA DE MERCADO DE TRASPASOS (VERANO SEM 1-2 · INVIERNO SEM 21-24) */}
+              {!career.fired && !isPreseasonWeek && (marketNotice || marketWindow.windowId === 'WINTER') && (
+                <div className='bg-gradient-to-r from-cyan-950/90 via-slate-900/95 to-emerald-950/85 border border-cyan-400/45 rounded-2xl p-3.5 shadow-lg flex items-center justify-between gap-3'>
+                  <div className='flex items-center gap-3 min-w-0'>
+                    <div className='w-9 h-9 rounded-xl bg-cyan-500/20 text-cyan-300 border border-cyan-400/40 flex items-center justify-center shrink-0'>
+                      <Briefcase size={17} />
+                    </div>
+                    <div className='min-w-0'>
+                      <span className='text-[8px] font-black uppercase tracking-widest text-cyan-300 block'>
+                        {marketNotice?.type === 'OPENING'
+                          ? `Apertura de Mercado · Sem. ${careerCurrentWeek}`
+                          : marketNotice?.type === 'CLOSING'
+                            ? `Cierre de Mercado · Sem. ${careerCurrentWeek}`
+                            : `Mercado Activo · Quedan ${marketWindow.weeksRemaining} sem.`}
+                      </span>
+                      <p className='text-[11px] font-black uppercase italic text-white truncate'>
+                        {marketNotice?.title || `${marketWindow.label} (${marketWindow.rangeLabel})`}
+                      </p>
+                      <p className='text-[8.5px] font-medium text-slate-300 line-clamp-1'>
+                        {marketNotice?.desc || 'Ventana invernal activa para cambiar de banquillo y revisar ofertas.'}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type='button'
+                    onClick={() => setTab('jobs')}
+                    className='px-3 py-2 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 text-[9px] font-black uppercase italic tracking-wider shrink-0 active:scale-95 transition-all cursor-pointer'
+                  >
+                    Ir al Mercado
+                  </button>
+                </div>
+              )}
+
               {/* FEEDBACK INLINE DE SIMULACIÓN / RESULTADO */}
               {career.lastSimulationFeedback && (
                 <SimulationFeedbackBanner
@@ -4211,37 +4245,60 @@ export const CareerSeasonReviewModal = ({ review, onAcceptOffer, onRenew, onStay
 };
 
 /* ============================ PARTIDO DE CARRERA ============================ */
-export const CareerMatchView = ({ matchState, rolling, onRoll, onFinish, ui }) => {
+export const CareerMatchView = ({ matchState, rolling, onRoll, onFinish, onBack, ui }) => {
   const { Shield, DieIcon, PenaltyDots } = ui || {};
   if (!matchState) return null;
 
   const isChampions = matchState.isChampions || matchState.careerChampionsMatch;
+  const isEuropaLeague = matchState.isEuropaLeague || matchState.careerUelMatch;
 
   return (
     <div className='flex-grow flex flex-col px-4'>
       <div className='flex justify-between items-center mb-4 py-2'>
-        <div className='w-10' />
+        {onBack ? (
+          <button
+            type='button'
+            onClick={onBack}
+            aria-label='Atrás'
+            className='min-h-[44px] px-3 py-2 bg-[#0E1730]/85 hover:bg-slate-800 backdrop-blur-md border border-sky-400/25 rounded-xl text-slate-100 active:scale-95 transition-all flex items-center gap-1 text-[10px] font-black uppercase italic tracking-wider cursor-pointer'
+          >
+            <ChevronLeft size={16} />
+            <span>Atrás</span>
+          </button>
+        ) : (
+          <div className='w-16' />
+        )}
         <div className='flex flex-col items-center gap-1'>
           <div className={`px-4 py-1 backdrop-blur-md rounded-full text-[9px] font-black uppercase italic shadow-sm ${
-            isChampions ? 'bg-blue-900/60 text-white border border-blue-400/30' : 'bg-red-900/60 text-white border border-red-500/30'
+            isChampions
+              ? 'bg-blue-900/60 text-white border border-blue-400/30'
+              : isEuropaLeague
+                ? 'bg-amber-900/60 text-amber-100 border border-amber-400/30'
+                : 'bg-red-900/60 text-white border border-red-500/30'
           }`}>
-            {isChampions ? '⭐ UEFA Champions League' : 'En Directo'}
+            {isChampions ? '⭐ UEFA Champions League' : isEuropaLeague ? '🟠 UEFA Europa League' : 'En Directo'}
           </div>
           <span className='text-[8px] font-black uppercase italic text-slate-300 tracking-wider flex items-center gap-1.5'>
             {isChampions
               ? `${matchState.championsPhase ? clPhaseLabel(matchState.championsPhase) : 'Noche Europea'}${
                   matchState.isVuelta ? ' · Partido de Vuelta' : matchState.championsPhase === 'Final' ? ' · Gran Final' : ' · Partido de Ida'
                 }`
-              : 'Jornada de Liga'}
+              : isEuropaLeague
+                ? `${matchState.uelPhase ? uelPhaseLabel(matchState.uelPhase) : 'Europa League'}${
+                    matchState.isVuelta ? ' · Partido de Vuelta' : matchState.uelPhase === 'Final' ? ' · Gran Final' : ' · Partido de Ida'
+                  }`
+                : 'Jornada de Liga'}
           </span>
         </div>
-        <div className='w-10' />
+        <div className='w-16' />
       </div>
 
       <div className={`backdrop-blur-md rounded-[2.5rem] p-6 mb-4 border-b-4 relative shadow-xl ${
         isChampions
           ? 'bg-gradient-to-br from-blue-950/60 via-slate-900/60 to-indigo-950/60 border-blue-700/60 shadow-blue-500/10'
-          : 'bg-slate-900/40 border-slate-800'
+          : isEuropaLeague
+            ? 'bg-gradient-to-br from-amber-950/60 via-slate-900/60 to-orange-950/60 border-amber-700/60 shadow-amber-500/10'
+            : 'bg-slate-900/40 border-slate-800'
       }`}>
         <div className='flex items-center'>
           <div className='flex-1 flex flex-col items-center text-center'>

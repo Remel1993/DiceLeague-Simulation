@@ -18,6 +18,8 @@ import {
   getSemanaCalendario,
   isTransferMarketOpen,
   getTransferMarketWindow,
+  getTransferMarketNotice,
+  getWeekTransitionMilestone,
   findNextPlayableWeek
 } from './seasonCalendar';
 import { buildCLPool, buildUELKnockout } from './knockoutEngine';
@@ -299,6 +301,25 @@ test('transfer market is strictly open twice a year (Summer Weeks 1-2 and Winter
   assert.equal(getTransferMarketWindow(10).nextWindowWeek, 21);
   assert.equal(getTransferMarketWindow(30).nextWindowWeek, 1);
   assert.ok(getSemanaCalendario(21)?.fixtures?.some(f => f.id === 'w21-market-open'));
+
+  const wk1Notice = getTransferMarketNotice(1);
+  assert.equal(wk1Notice?.type, 'OPENING');
+  assert.equal(wk1Notice?.windowId, 'SUMMER');
+  assert.equal(getTransferMarketNotice(2)?.type, 'CLOSING');
+  assert.equal(getTransferMarketNotice(3), null);
+
+  const wk21Notice = getTransferMarketNotice(21);
+  assert.equal(wk21Notice?.type, 'OPENING');
+  assert.equal(wk21Notice?.windowId, 'WINTER');
+  assert.equal(getTransferMarketNotice(24)?.type, 'CLOSING');
+
+  const m21 = getWeekTransitionMilestone(21);
+  assert.equal(m21?.isMarket, true);
+  assert.equal(m21?.week, 21);
+  const m20 = getWeekTransitionMilestone(20);
+  assert.equal(m20?.isMarket, false);
+  assert.equal(m20?.week, 20);
+  assert.equal(getWeekTransitionMilestone(43), null);
 });
 
 test('deduplicated generateLeagueSchedule, pruneCompsForStorage and findNextPlayableWeek behave deterministically', () => {

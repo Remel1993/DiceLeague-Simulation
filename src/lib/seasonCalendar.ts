@@ -1632,6 +1632,83 @@ export const getTransferMarketWindow = (weekIndex: number): TransferMarketWindow
   };
 };
 
+export interface TransferMarketNotice {
+  type: 'OPENING' | 'CLOSING';
+  windowId: 'SUMMER' | 'WINTER';
+  week: number;
+  title: string;
+  desc: string;
+}
+
+export const getTransferMarketNotice = (weekIndex: number): TransferMarketNotice | null => {
+  const wk = Number(weekIndex) || 1;
+  if (wk === TRANSFER_WINDOWS.SUMMER.startWeek) {
+    return {
+      type: 'OPENING',
+      windowId: 'SUMMER',
+      week: wk,
+      title: '¡Apertura Mercado de Verano! (Sem. 1–2)',
+      desc: 'Primera ventana anual de traspasos abierta. Puedes explorar vacantes y postularte a banquillos antes del inicio de la liga.'
+    };
+  }
+  if (wk === TRANSFER_WINDOWS.SUMMER.endWeek) {
+    return {
+      type: 'CLOSING',
+      windowId: 'SUMMER',
+      week: wk,
+      title: 'Última Semana · Mercado de Verano',
+      desc: 'Cierra la ventana estival esta semana antes del debut liguero en la Semana 3.'
+    };
+  }
+  if (wk === TRANSFER_WINDOWS.WINTER.startWeek) {
+    return {
+      type: 'OPENING',
+      windowId: 'WINTER',
+      week: wk,
+      title: '¡Apertura Mercado de Invierno! (Sem. 21–24)',
+      desc: 'Segunda ventana anual de traspasos abierta. Ya puedes enviar candidaturas a clubes vacantes durante las semanas 21 a 24.'
+    };
+  }
+  if (wk === TRANSFER_WINDOWS.WINTER.endWeek) {
+    return {
+      type: 'CLOSING',
+      windowId: 'WINTER',
+      week: wk,
+      title: 'Deadline Day · Cierre Mercado de Invierno',
+      desc: 'Última semana para postularte en la ventana invernal antes del cierre hasta final de temporada.'
+    };
+  }
+  return null;
+};
+
+export const getWeekTransitionMilestone = (
+  weekIndex: number
+): { title: string; desc?: string; week: number; isMarket?: boolean } | null => {
+  const wk = Number(weekIndex) || 0;
+  if (wk < 1 || wk > 42) return null;
+  const marketNotice = getTransferMarketNotice(wk);
+  if (marketNotice) {
+    return {
+      title: marketNotice.title,
+      desc: marketNotice.desc,
+      week: wk,
+      isMarket: true
+    };
+  }
+  const weekData = getSemanaCalendario(wk);
+  const milestoneFixtures = (weekData?.fixtures || []).filter(f => !f.esPartido);
+  if (milestoneFixtures.length > 0) {
+    const topMilestone = milestoneFixtures[0];
+    return {
+      title: topMilestone.title || topMilestone.ronda,
+      desc: topMilestone.desc || topMilestone.ronda || '',
+      week: wk,
+      isMarket: false
+    };
+  }
+  return null;
+};
+
 // =========================================================================
 // BUSCADOR DEL PRÓXIMO PARTIDO JUGABLE ("SIMULAR HASTA MI PRÓXIMO PARTIDO")
 // =========================================================================

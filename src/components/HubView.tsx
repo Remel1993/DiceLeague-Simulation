@@ -37,6 +37,7 @@ export const HubView = ({
   onSimulateChampions, 
   career, 
   onOpenCareer,
+  onOpenCareerMarket,
   onOpenSeasonCalendar,
   milestoneToast,
   onDismissMilestoneToast
@@ -45,13 +46,10 @@ export const HubView = ({
   const globalMatchday = seasonState?.globalMatchday || 1;
   const rawCurrentWeek = seasonState?.currentWeek || 1;
 
-  // Sincronización robusta de la semana actual con el progreso real de las competiciones
+  // Sincronización robusta de la semana actual con el calendario oficial
   const currentWeek = useMemo(() => {
-    if (allLeaguesFinished && championsFinished) {
+    if (allLeaguesFinished && championsFinished && rawCurrentWeek >= 41) {
       return 42;
-    }
-    if (allLeaguesFinished) {
-      return Math.min(42, Math.max(40, rawCurrentWeek));
     }
     return Math.min(42, Math.max(1, rawCurrentWeek));
   }, [allLeaguesFinished, championsFinished, rawCurrentWeek]);
@@ -215,16 +213,32 @@ export const HubView = ({
         <PWAInstallButton />
       </header>
 
-      {/* MILESTONE TOAST / NOTIFICACIÓN DE HITO SEMANAL */}
+      {/* MILESTONE TOAST / NOTIFICACIÓN DE HITO SEMANAL O MERCADO */}
       {milestoneToast && (
-        <div className='bg-gradient-to-r from-amber-950/80 via-slate-900/90 to-amber-950/80 backdrop-blur-md rounded-2xl p-3 border border-amber-500/40 shadow-lg flex items-center justify-between gap-3 animate-in fade-in slide-in-from-top-2 duration-300'>
+        <div
+          className={`backdrop-blur-md rounded-2xl p-3 border shadow-lg flex items-center justify-between gap-3 animate-in fade-in slide-in-from-top-2 duration-300 ${
+            milestoneToast.isMarket
+              ? 'bg-gradient-to-r from-cyan-950/90 via-slate-900/95 to-emerald-950/85 border-cyan-400/50'
+              : 'bg-gradient-to-r from-amber-950/80 via-slate-900/90 to-amber-950/80 border-amber-500/40'
+          }`}
+        >
           <div className='flex items-center gap-2.5 min-w-0'>
-            <div className='w-8 h-8 rounded-xl bg-amber-500/20 text-amber-300 flex items-center justify-center shrink-0 border border-amber-500/30'>
-              <Sparkles size={16} />
+            <div
+              className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 border ${
+                milestoneToast.isMarket
+                  ? 'bg-cyan-500/20 text-cyan-300 border-cyan-400/40'
+                  : 'bg-amber-500/20 text-amber-300 border-amber-500/30'
+              }`}
+            >
+              {milestoneToast.isMarket ? <Briefcase size={16} /> : <Sparkles size={16} />}
             </div>
             <div className='min-w-0'>
-              <span className='text-[8px] font-black uppercase tracking-wider text-amber-400 block'>
-                Hito Semana {milestoneToast.week}
+              <span
+                className={`text-[8px] font-black uppercase tracking-wider block ${
+                  milestoneToast.isMarket ? 'text-cyan-300' : 'text-amber-400'
+                }`}
+              >
+                {milestoneToast.isMarket ? `Mercado · Semana ${milestoneToast.week}` : `Hito Semana ${milestoneToast.week}`}
               </span>
               <p className='text-[10.5px] font-black uppercase italic text-white truncate'>
                 {milestoneToast.title}
@@ -236,14 +250,27 @@ export const HubView = ({
               )}
             </div>
           </div>
-          {onDismissMilestoneToast && (
-            <button 
-              onClick={onDismissMilestoneToast}
-              className='p-1 rounded-lg bg-white/5 hover:bg-white/10 text-slate-400 hover:text-white transition-colors shrink-0'
-            >
-              <X size={14} />
-            </button>
-          )}
+          <div className='flex items-center gap-1.5 shrink-0'>
+            {milestoneToast.isMarket && career?.active && (onOpenCareerMarket || onOpenCareer) && (
+              <button
+                type='button'
+                onClick={onOpenCareerMarket || onOpenCareer}
+                className='px-2.5 py-1.5 rounded-lg bg-cyan-400 hover:bg-cyan-300 text-slate-950 text-[8.5px] font-black uppercase italic tracking-wider transition-colors cursor-pointer'
+              >
+                Mercado
+              </button>
+            )}
+            {onDismissMilestoneToast && (
+              <button
+                type='button'
+                aria-label='Cerrar aviso semanal'
+                onClick={onDismissMilestoneToast}
+                className='p-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-slate-400 hover:text-white transition-colors shrink-0 cursor-pointer'
+              >
+                <X size={14} />
+              </button>
+            )}
+          </div>
         </div>
       )}
 
