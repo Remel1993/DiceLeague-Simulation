@@ -5,6 +5,9 @@
  * objetivos, expectativas, contratos, Champions y mercado de entrenadores.
  */
 
+import { isTransferMarketOpen } from './seasonCalendar';
+export { generateLeagueSchedule } from './leagueEngine';
+
 export const CAREER_LEAGUE_ID = 'L7'; // Miscelánea Europea
 export const CAREER_DIV = 2; // Segunda División
 
@@ -1783,8 +1786,8 @@ export const calculateCurrentSeasonWeek = (matchdaysPlayed = 0, completedOfficeW
 
   const week = Math.min(totalWeeks, Math.max(1, matchdaysPlayed + officeOffset + 1));
 
-  // Comprobar si la semana calculada coincide con un mercado de fichajes
-  const isMarketPeriod = officeWeeks.some(ow => ow.isMarket && (ow.week === week || (matchdaysPlayed >= ow.triggerAfterMd && !completed.includes(ow.week))));
+  // Comprobar si la semana calculada coincide con una de las 2 ventanas anuales (Verano 1-2 / Invierno 21-24)
+  const isMarketPeriod = isTransferMarketOpen(week) || officeWeeks.some(ow => ow.isMarket && (ow.week === week || (matchdaysPlayed >= ow.triggerAfterMd && !completed.includes(ow.week))));
 
   return {
     week,
@@ -1896,32 +1899,7 @@ export const DEFAULT_CAREER = {
   applicationHistory: []
 };
 
-/**
- * Generador determinista y canónico del calendario de liga / fase de grupos.
- */
-export const generateLeagueSchedule = (teams: any[], twoLegged: boolean = true) => {
-  if (!Array.isArray(teams)) return [];
-  const n = teams.length;
-  if (n % 2 !== 0) return [];
-  const teamIds = teams.map(t => t.id);
-  const rounds: any[] = [];
-  const totalRounds = twoLegged ? (n - 1) * 2 : (n - 1);
-
-  for (let j = 0; j < totalRounds; j++) {
-    const round: any[] = [];
-    const isReturn = j >= (n - 1);
-    const r = isReturn ? j - (n - 1) : j;
-
-    for (let i = 0; i < n / 2; i++) {
-      const home = i === 0 ? teamIds[n - 1] : teamIds[(r + i) % (n - 1)];
-      const away = teamIds[(n - 1 - i + r) % (n - 1)];
-      if (isReturn) round.push({ homeId: away, awayId: home });
-      else round.push({ homeId: home, awayId: away });
-    }
-    rounds.push(round);
-  }
-  return rounds;
-};
+// generateLeagueSchedule re-exportado desde ./leagueEngine para evitar duplicación.
 
 /**
  * Generador de clave única para una jornada / eliminatoria de Champions League

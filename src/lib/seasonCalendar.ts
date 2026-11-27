@@ -29,11 +29,11 @@ export const SEASON_CALENDAR_42_WEEKS: SemanaCalendario[] = [
       {
         id: "w1-preseason",
         competicion: "LIGA",
-        ronda: "Pretemporada",
+        ronda: "Pretemporada · Mercado Verano",
         slot: "FINDE",
         esPartido: false,
-        title: "Puesta a Punto de Pretemporada",
-        desc: "Preparación física, táctica y ensamblaje del plantel para la nueva temporada."
+        title: "Pretemporada y Apertura Mercado de Verano",
+        desc: "Ventana de verano abierta (Semanas 1-2). Puesta a punto física, táctica y mercado de banquillos."
       }
     ]
   },
@@ -503,6 +503,15 @@ export const SEASON_CALENDAR_42_WEEKS: SemanaCalendario[] = [
         esPartido: true,
         title: "Copa del Mundo · Grupos J3 (Cierre de Grupos)",
         desc: "Última fecha de grupos de selecciones: definición de clasificados a Octavos de Final."
+      },
+      {
+        id: "w21-market-open",
+        competicion: "LIGA",
+        ronda: "Apertura Mercado de Invierno",
+        slot: "MITAD",
+        esPartido: false,
+        title: "Apertura de Mercado de Invierno (Sem. 21-24)",
+        desc: "Se abre la segunda ventana anual de fichajes y traspasos de banquillo (Semanas 21 a 24)."
       }
     ]
   },
@@ -1555,3 +1564,109 @@ export const getCompetitionWeekStatus = (
     compType: 'league'
   };
 };
+
+// =========================================================================
+// MERCADO DE TRASPASOS DOS VECES AL AÑO (VERANO: SEM 1-2 · INVIERNO: SEM 21-24)
+// =========================================================================
+
+export const TRANSFER_WINDOWS = {
+  SUMMER: { id: 'SUMMER' as const, label: 'Mercado de Verano', shortLabel: 'Verano', startWeek: 1, endWeek: 2 },
+  WINTER: { id: 'WINTER' as const, label: 'Mercado de Invierno', shortLabel: 'Invierno', startWeek: 21, endWeek: 24 }
+};
+
+export interface TransferMarketWindowInfo {
+  isOpen: boolean;
+  windowId: 'SUMMER' | 'WINTER' | 'CLOSED';
+  label: string;
+  shortLabel: string;
+  rangeLabel: string;
+  weeksRemaining: number;
+  nextWindowWeek: number | null;
+  nextWindowLabel: string | null;
+}
+
+export const isTransferMarketOpen = (weekIndex: number): boolean => {
+  const wk = Number(weekIndex) || 1;
+  return (wk >= TRANSFER_WINDOWS.SUMMER.startWeek && wk <= TRANSFER_WINDOWS.SUMMER.endWeek) ||
+         (wk >= TRANSFER_WINDOWS.WINTER.startWeek && wk <= TRANSFER_WINDOWS.WINTER.endWeek);
+};
+
+export const getTransferMarketWindow = (weekIndex: number): TransferMarketWindowInfo => {
+  const wk = Math.max(1, Number(weekIndex) || 1);
+  if (wk >= TRANSFER_WINDOWS.SUMMER.startWeek && wk <= TRANSFER_WINDOWS.SUMMER.endWeek) {
+    return {
+      isOpen: true,
+      windowId: 'SUMMER',
+      label: TRANSFER_WINDOWS.SUMMER.label,
+      shortLabel: 'Verano (Sem. 1-2)',
+      rangeLabel: 'Semanas 1–2',
+      weeksRemaining: TRANSFER_WINDOWS.SUMMER.endWeek - wk + 1,
+      nextWindowWeek: TRANSFER_WINDOWS.WINTER.startWeek,
+      nextWindowLabel: 'Mercado de Invierno (Sem. 21)'
+    };
+  }
+  if (wk >= TRANSFER_WINDOWS.WINTER.startWeek && wk <= TRANSFER_WINDOWS.WINTER.endWeek) {
+    return {
+      isOpen: true,
+      windowId: 'WINTER',
+      label: TRANSFER_WINDOWS.WINTER.label,
+      shortLabel: 'Invierno (Sem. 21-24)',
+      rangeLabel: 'Semanas 21–24',
+      weeksRemaining: TRANSFER_WINDOWS.WINTER.endWeek - wk + 1,
+      nextWindowWeek: null,
+      nextWindowLabel: 'Mercado de Verano (Próxima Temporada)'
+    };
+  }
+  const beforeWinter = wk < TRANSFER_WINDOWS.WINTER.startWeek;
+  return {
+    isOpen: false,
+    windowId: 'CLOSED',
+    label: 'Mercado Cerrado',
+    shortLabel: 'Cerrado',
+    rangeLabel: 'Sem. 1–2 y 21–24',
+    weeksRemaining: 0,
+    nextWindowWeek: beforeWinter ? TRANSFER_WINDOWS.WINTER.startWeek : 1,
+    nextWindowLabel: beforeWinter
+      ? `Mercado de Invierno (Sem. ${TRANSFER_WINDOWS.WINTER.startWeek})`
+      : 'Mercado de Verano (Próxima Temporada)'
+  };
+};
+
+// =========================================================================
+// BUSCADOR DEL PRÓXIMO PARTIDO JUGABLE ("SIMULAR HASTA MI PRÓXIMO PARTIDO")
+// =========================================================================
+
+export interface NextMatchLookupInput {
+  careerActive?: boolean;
+  careerDivisionFinished?: boolean;
+  careerPlaysCl?: boolean;
+  careerPlaysUel?: boolean;
+  hasWorldCupActive?: boolean;
+}
+
+export const findNextPlayableWeek = (
+  fromWeek: number,
+  opts: NextMatchLookupInput = {}
+): number | null => {
+  const start = Math.max(1, Number(fromWeek) || 1);
+  for (let wk = start; wk <= 42; wk++) {
+    const sem = getSemanaCalendario(wk);
+    if (!sem) continue;
+    const fixtures = sem.fixtures || [];
+    if (opts.careerActive) {
+      const hasLeague = !opts.careerDivisionFinished && fixtures.some(f => f.competicion === 'LIGA' && f.esPartido);
+      const hasCl = Boolean(opts.careerPlaysCl) && fixtures.some(f => f.competicion === 'CHAMPIONS' && f.esPartido);
+      const hasUel = Boolean(opts.careerPlaysUel) && fixtures.some(f => f.competicion === 'EUROPA_LEAGUE' && f.esPartido);
+      if (hasLeague || hasCl || hasUel) return wk;
+    } else {
+      const hasAnyMatch = fixtures.some(f => {
+        if (!f.esPartido) return false;
+        if (f.competicion === 'MUNDIAL') return Boolean(opts.hasWorldCupActive);
+        return true;
+      });
+      if (hasAnyMatch) return wk;
+    }
+  }
+  return null;
+};
+

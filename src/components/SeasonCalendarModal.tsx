@@ -2,9 +2,9 @@
 import React, { useState, useEffect } from 'react';
 import { 
   X, Calendar, Trophy, Shield as ShieldIcon, Sparkles, 
-  CheckCircle, Clock, ChevronRight, AlertCircle, Briefcase, Flame, Layers
+  CheckCircle, Clock, ChevronRight, AlertCircle, Briefcase, Flame, Layers, Globe
 } from 'lucide-react';
-import { SEASON_CALENDAR_42_WEEKS, SemanaCalendario, Fixture, Competicion, Slot } from '../lib/seasonCalendar';
+import { SEASON_CALENDAR_42_WEEKS, SemanaCalendario, Fixture, Competicion, Slot, TRANSFER_WINDOWS } from '../lib/seasonCalendar';
 import { CompetitionLogo } from './CompetitionLogo';
 
 interface SeasonCalendarModalProps {
@@ -62,6 +62,12 @@ export const SeasonCalendarModal: React.FC<SeasonCalendarModalProps> = ({
           bg: 'bg-amber-950/70 border-amber-500/40 text-amber-300',
           icon: <CompetitionLogo compId="C3" size={13} showBackground={false} />
         };
+      case 'MUNDIAL':
+        return {
+          label: 'Copa Mundial',
+          bg: 'bg-sky-950/70 border-sky-500/40 text-sky-300',
+          icon: <Globe size={11} className="text-sky-400" />
+        };
       case 'LIGA':
       default:
         return {
@@ -84,23 +90,20 @@ export const SeasonCalendarModal: React.FC<SeasonCalendarModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/80 backdrop-blur-md animate-in fade-in duration-200">
-      <div className="bg-slate-950 border border-white/15 rounded-3xl w-full max-w-4xl max-h-[92vh] flex flex-col shadow-2xl overflow-hidden">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-[#040814]/85 backdrop-blur-md animate-in fade-in duration-200">
+      <div className="bg-[#060B19] border border-sky-400/25 rounded-3xl w-full max-w-4xl max-h-[92vh] flex flex-col shadow-[0_24px_64px_rgba(14,165,233,0.18)] overflow-hidden">
         
         {/* HEADER */}
-        <div className="p-4 sm:p-5 border-b border-white/10 flex items-center justify-between bg-gradient-to-r from-slate-900 via-slate-900/90 to-slate-950 shrink-0">
+        <div className="p-4 sm:p-5 border-b border-sky-400/15 flex items-center justify-between bg-gradient-to-r from-[#0E1730] via-[#0B152C] to-[#060B19] shrink-0">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-blue-500/20 border border-blue-400/40 flex items-center justify-center text-blue-400 shadow-inner">
+            <div className="w-10 h-10 rounded-2xl bg-sky-500/20 border border-sky-400/40 flex items-center justify-center text-sky-300 shadow-inner">
               <Calendar size={20} />
             </div>
             <div>
-              <div className="flex items-center gap-2">
-                <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-[8.5px] font-black uppercase border border-emerald-400/30">
-                  Temporada {seasonNumber}
-                </span>
-                <span className="text-[9px] font-bold text-slate-400 uppercase tracking-wider">
-                  42 Semanas Oficiales
-                </span>
+              <div className="flex items-center gap-2 text-[8.5px] font-black uppercase tracking-wider">
+                <span className="text-sky-300">Temporada {seasonNumber}</span>
+                <span aria-hidden="true" className="text-slate-500">·</span>
+                <span className="text-slate-300">42 Semanas Oficiales</span>
               </div>
               <h2 className="text-base sm:text-lg font-black uppercase italic text-white tracking-tight mt-0.5">
                 Calendario de la Temporada
@@ -110,7 +113,8 @@ export const SeasonCalendarModal: React.FC<SeasonCalendarModalProps> = ({
 
           <button
             onClick={onClose}
-            className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 text-slate-300 hover:text-white flex items-center justify-center transition-colors"
+            aria-label="Cerrar calendario"
+            className="w-9 h-9 rounded-full bg-white/10 hover:bg-sky-500/25 text-slate-300 hover:text-white flex items-center justify-center transition-colors border border-white/10"
           >
             <X size={16} />
           </button>
@@ -160,6 +164,25 @@ export const SeasonCalendarModal: React.FC<SeasonCalendarModalProps> = ({
             >
               <CompetitionLogo compId="C3" size={12} showBackground={false} /> Europa League
             </button>
+            <button
+              onClick={() => setActiveFilter('MUNDIAL')}
+              className={`px-3 py-1.5 rounded-xl border transition-all shrink-0 flex items-center gap-1.5 ${
+                activeFilter === 'MUNDIAL'
+                  ? 'bg-sky-600 border-sky-400 text-white shadow-md'
+                  : 'bg-slate-900/60 border-white/10 text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <Globe size={12} /> Mundial
+            </button>
+          </div>
+
+          <div className="flex items-center gap-2 flex-wrap text-[8px] font-bold uppercase text-slate-300">
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-sky-500/15 border border-sky-500/30 text-sky-300">
+              <Briefcase size={10} /> Mercado 1: {TRANSFER_WINDOWS.SUMMER.label} (Sem. {TRANSFER_WINDOWS.SUMMER.startWeek}-{TRANSFER_WINDOWS.SUMMER.endWeek})
+            </span>
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-indigo-500/15 border border-indigo-500/30 text-indigo-300">
+              <Briefcase size={10} /> Mercado 2: {TRANSFER_WINDOWS.WINTER.label} (Sem. {TRANSFER_WINDOWS.WINTER.startWeek}-{TRANSFER_WINDOWS.WINTER.endWeek})
+            </span>
           </div>
 
           {/* Filtro por Mes */}

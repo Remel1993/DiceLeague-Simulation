@@ -15,7 +15,8 @@ import {
   SEASON_CALENDAR_42_WEEKS, isChampionsWeek, getNextChampionsWeek, 
   isEuropaLeagueWeek, getNextEuropaLeagueWeek,
   isWorldCupMatchWeek, getNextWorldCupWeek,
-  getWeekForLeagueMatchday, getExpectedCupMatchdayForWeek
+  getWeekForLeagueMatchday, getExpectedCupMatchdayForWeek,
+  getTransferMarketWindow, findNextPlayableWeek
 } from '@/lib/seasonCalendar';
 import { divTotalRounds, leagueTotalRounds, leagueSeasonOver, leagueProgressLabel } from '@/lib/leagueEngine';
 
@@ -62,6 +63,11 @@ export const HubView = ({
   const nextUelWeek = getNextEuropaLeagueWeek(currentWeek);
   const isWcDate = isWorldCupMatchWeek(currentWeek) || (allLeaguesFinished && currentWeek >= 41 && !comps['C2']?.showWinner && comps['C2']?.phase !== 'Terminado');
   const nextWcWeek = getNextWorldCupWeek(currentWeek);
+  const marketWindow = useMemo(() => getTransferMarketWindow(currentWeek), [currentWeek]);
+  const nextPlayableWeek = useMemo(() => findNextPlayableWeek(currentWeek, {
+    careerActive: Boolean(career?.active),
+    hasWorldCupActive: Boolean(comps?.['C2']?.teams?.length && !comps?.['C2']?.showWinner && comps?.['C2']?.phase !== 'Terminado')
+  }), [currentWeek, career?.active, comps]);
   const pending = pendingLeagueIds || [];
   const leagues = [
     { id: 'L1', name: 'LaLiga', flag: '🇪🇸', country: 'España' },
@@ -196,14 +202,14 @@ export const HubView = ({
     <div className='flex-grow flex flex-col px-3.5 sm:px-4 pb-12 space-y-4'>
       {/* HEADER DE BIENVENIDA */}
       <header className='pt-7 pb-2 text-center flex flex-col items-center'>
-        <div className='inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-blue-500/15 border border-blue-400/30 text-blue-300 text-[9px] font-black uppercase tracking-widest backdrop-blur-md mb-2 shadow-[0_0_15px_rgba(59,130,246,0.2)]'>
-          <Sparkles size={11} className='text-blue-300' />
+        <p className='text-[9px] font-black uppercase tracking-[0.22em] text-sky-300 mb-1.5 flex items-center gap-1.5'>
+          <Sparkles size={11} className='text-sky-400' />
           <span>UEFA Champions & World Leagues</span>
-        </div>
-        <h1 className='text-4xl sm:text-5xl font-black uppercase italic tracking-tighter text-white drop-shadow-[0_2px_15px_rgba(0,0,0,0.8)]'>
+        </p>
+        <h1 className='text-4xl sm:text-5xl font-black uppercase italic tracking-tighter text-transparent bg-clip-text bg-gradient-to-b from-white via-slate-100 to-sky-200 drop-shadow-[0_4px_22px_rgba(56,189,248,0.28)]'>
           DICE FOOTBALL
         </h1>
-        <p className='text-[10px] text-slate-300 font-bold uppercase tracking-widest mt-0.5 drop-shadow'>
+        <p className='text-[10px] text-slate-300 font-bold uppercase tracking-widest mt-1 drop-shadow'>
           Simulador Oficial · Temporada {seasonState?.season || 1}
         </p>
         <PWAInstallButton />
@@ -242,19 +248,21 @@ export const HubView = ({
       )}
 
       {/* PANEL DE CONTROL DE TEMPORADA / CALENDARIO */}
-      <section className='bg-slate-900/60 backdrop-blur-xl rounded-3xl p-3.5 sm:p-5 border border-white/10 shadow-2xl space-y-3 overflow-hidden'>
+      <section className='cn-stadium-panel backdrop-blur-xl rounded-3xl p-3.5 sm:p-5 space-y-3 overflow-hidden'>
         <div className='flex items-center justify-between gap-2.5 min-w-0'>
           <div className='min-w-0 flex-1'>
-            <div className='flex items-center gap-1.5 flex-wrap'>
-              <span className='px-2 py-0.5 rounded-md bg-emerald-500/20 border border-emerald-400/30 text-emerald-300 text-[8px] sm:text-[8.5px] font-black uppercase tracking-wider'>
-                Temporada {seasonState?.season || 1}
-              </span>
-              <span className='px-2 py-0.5 rounded-md bg-blue-500/20 border border-blue-400/30 text-blue-300 text-[8px] sm:text-[8.5px] font-black uppercase tracking-wider'>
-                Semana {Math.min(42, currentWeek)} / 42
-              </span>
-              <span className='text-[8px] sm:text-[8.5px] font-bold text-slate-400 uppercase tracking-wider'>
-                {weekData?.mes || 'Agosto'}
-              </span>
+            <div className='flex items-center gap-2 flex-wrap text-[8.5px] font-black uppercase tracking-wider text-slate-300'>
+              <span className='text-sky-300'>Temporada {seasonState?.season || 1}</span>
+              <span aria-hidden='true' className='text-slate-500'>·</span>
+              <span className='text-slate-100 tabular-nums'>Semana {Math.min(42, currentWeek)}/42</span>
+              <span aria-hidden='true' className='text-slate-500'>·</span>
+              <span className='text-slate-400'>{weekData?.mes || 'Agosto'}</span>
+              {marketWindow.isOpen && (
+                <>
+                  <span aria-hidden='true' className='text-slate-500'>·</span>
+                  <span className='text-cyan-300'>Mercado {marketWindow.shortLabel}</span>
+                </>
+              )}
             </div>
             <h2 className='text-base sm:text-lg font-black uppercase italic text-white tracking-tight mt-1 truncate'>
               {currentWeek > 42 || (allLeaguesFinished && championsFinished)
@@ -268,7 +276,8 @@ export const HubView = ({
           <button
             onClick={onOpenSeasonCalendar}
             title="Abrir Calendario Oficial de 42 Semanas"
-            className='w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-white/5 hover:bg-white/15 border border-white/10 hover:border-emerald-400/50 flex items-center justify-center text-emerald-400 hover:text-emerald-300 shrink-0 shadow-inner active:scale-95 transition-all group'
+            aria-label="Abrir Calendario Oficial de 42 Semanas"
+            className='w-11 h-11 rounded-2xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/35 hover:border-sky-300/70 flex items-center justify-center text-sky-300 hover:text-white shrink-0 shadow-inner active:scale-95 transition-all group'
           >
             <Calendar size={18} className='group-hover:scale-110 transition-transform' />
           </button>
@@ -279,9 +288,9 @@ export const HubView = ({
           <div className='space-y-2 pt-0.5'>
             <button
               onClick={onSimulateWeek || onSimulateAll}
-              className='w-full py-3 px-3 bg-amber-500 hover:bg-amber-400 text-slate-950 rounded-2xl text-[10px] sm:text-[11px] font-black uppercase italic tracking-wider active:scale-[0.98] transition-colors flex items-center justify-center gap-2 border border-amber-300/60 shadow-md cursor-pointer'
+              className='cn-primary-cta w-full py-3 px-3 rounded-2xl text-[10px] sm:text-[11px] font-black uppercase italic tracking-wider active:scale-[0.98] transition-all flex items-center justify-center gap-2 cursor-pointer'
             >
-              <Dices size={16} className='text-slate-950 stroke-[2.5] shrink-0' />
+              <Dices size={16} className='text-[#060B19] stroke-[2.5] shrink-0' />
               <span className='truncate'>
                 Simular Semana {currentWeek} {playableFixtures.length > 0 
                   ? `(${playableFixtures.map(f => f.competicion === 'LIGA' ? 'Liga' : f.competicion === 'CHAMPIONS' ? 'Champions' : f.competicion === 'EUROPA_LEAGUE' ? 'Europa' : f.ronda).join(' + ')})` 
@@ -293,30 +302,34 @@ export const HubView = ({
             {onSimulateUntilNextMatch && (
               <button
                 onClick={onSimulateUntilNextMatch}
-                className='w-full py-2.5 px-3 bg-slate-800/80 hover:bg-slate-700/80 text-slate-200 hover:text-white rounded-xl text-[9px] sm:text-[9.5px] font-bold uppercase tracking-wider active:scale-[0.98] transition-all flex items-center justify-center gap-1.5 border border-white/10 cursor-pointer'
+                className='w-full py-2.5 px-3 bg-slate-800/80 hover:bg-slate-700/80 text-slate-200 hover:text-white rounded-xl text-[9px] sm:text-[9.5px] font-bold uppercase tracking-wider active:scale-[0.98] transition-all flex items-center justify-center gap-1.5 border border-sky-400/15 hover:border-sky-400/35 cursor-pointer'
               >
-                <FastForward size={13} className='text-amber-400 shrink-0' />
-                <span className='truncate'>Simular hasta mi próximo partido</span>
+                <FastForward size={13} className='text-sky-400 shrink-0' />
+                <span className='truncate'>
+                  {nextPlayableWeek && nextPlayableWeek > currentWeek
+                    ? `Saltar al próximo partido (Sem. ${nextPlayableWeek})`
+                    : 'Simular hasta mi próximo partido'}
+                </span>
               </button>
             )}
           </div>
         ) : (
           <button
             onClick={onNewSeason}
-            className='w-full py-3.5 px-4 bg-gradient-to-r from-amber-500 to-yellow-600 hover:from-amber-400 hover:to-yellow-500 text-slate-950 rounded-2xl text-[10.5px] sm:text-[11px] font-black uppercase italic tracking-wider active:scale-[0.98] transition-colors flex items-center justify-center gap-2 border border-amber-300/60 shadow-xl cursor-pointer'
+            className='w-full py-3.5 px-4 bg-gradient-to-r from-amber-400 to-yellow-500 hover:from-amber-300 hover:to-yellow-400 text-[#060B19] rounded-2xl text-[10.5px] sm:text-[11px] font-black uppercase italic tracking-wider active:scale-[0.98] transition-colors flex items-center justify-center gap-2 border border-amber-200/60 shadow-xl cursor-pointer'
           >
-            <RotateCcw size={16} className='text-slate-950 stroke-[2.5] shrink-0' />
+            <RotateCcw size={16} className='text-[#060B19] stroke-[2.5] shrink-0' />
             <span className='truncate'>Iniciar Temporada {seasonState?.season ? seasonState.season + 1 : 2}</span>
           </button>
         )}
 
         {/* Eventos, partidos y calendario de la semana actual */}
-        <div className='bg-black/30 rounded-2xl p-2.5 border border-white/5 space-y-1.5 overflow-hidden'>
+        <div className='bg-[#060B19]/65 rounded-2xl p-2.5 border border-white/10 space-y-1.5 overflow-hidden'>
           <div className='flex items-center justify-between gap-2 text-[8px] font-black uppercase tracking-widest text-slate-400 px-0.5'>
             <span className='truncate'>Eventos Semana {Math.min(42, currentWeek)}</span>
             <button 
               onClick={onOpenSeasonCalendar} 
-              className='text-amber-400 hover:underline flex items-center gap-0.5 shrink-0 text-[8px]'
+              className='text-sky-300 hover:text-sky-200 hover:underline flex items-center gap-0.5 shrink-0 text-[8px]'
             >
               <span>Ver Calendario</span>
               <ArrowRight size={9} />
@@ -394,16 +407,16 @@ export const HubView = ({
       {/* MODO CARRERA DT */}
       <button
         onClick={onOpenCareer}
-        className='w-full p-4 bg-gradient-to-r from-slate-900/40 via-slate-900/35 to-amber-950/20 backdrop-blur-2xl rounded-3xl border border-amber-400/30 flex items-center justify-between hover:border-amber-400/60 hover:shadow-[0_0_25px_rgba(245,158,11,0.2)] active:scale-[0.98] transition-all group text-left'
+        className='w-full p-4 bg-gradient-to-r from-[#0E1730]/90 via-[#111E40]/85 to-sky-950/55 backdrop-blur-2xl rounded-3xl border border-sky-400/30 flex items-center justify-between hover:border-sky-300/60 hover:shadow-[0_0_28px_rgba(56,189,248,0.22)] active:scale-[0.98] transition-all group text-left'
       >
         <div className='flex items-center gap-3.5 min-w-0'>
-          <div className='w-12 h-12 rounded-2xl bg-amber-500/20 border border-amber-500/40 flex items-center justify-center text-amber-400 shrink-0 shadow-inner group-hover:scale-105 transition-transform'>
+          <div className='w-12 h-12 rounded-2xl bg-sky-500/20 border border-sky-400/40 flex items-center justify-center text-sky-300 shrink-0 shadow-inner group-hover:scale-105 transition-transform'>
             <Briefcase size={22} />
           </div>
           <div className='min-w-0'>
             <div className='flex items-center gap-1.5'>
               <h3 className='text-sm font-black uppercase italic text-white tracking-wide truncate'>Modo Carrera DT</h3>
-              <span className='text-[8px] font-black uppercase px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30'>Oficial</span>
+              <span className='text-[8px] font-black uppercase tracking-wider text-sky-300'>· Oficial</span>
             </div>
             <p className='text-[10px] text-slate-300 font-bold uppercase tracking-wider mt-0.5 truncate'>
               {career?.active
@@ -412,13 +425,13 @@ export const HubView = ({
             </p>
           </div>
         </div>
-        <div className='w-8 h-8 rounded-full bg-white/10 flex items-center justify-center text-amber-300 group-hover:bg-amber-500 group-hover:text-slate-950 transition-all shrink-0 ml-2'>
+        <div className='w-8 h-8 rounded-full bg-sky-400/15 border border-sky-400/30 flex items-center justify-center text-sky-300 group-hover:bg-sky-400 group-hover:text-[#060B19] transition-all shrink-0 ml-2'>
           <ArrowRight size={15} />
         </div>
       </button>
 
       {/* BARRA HORIZONTAL DE TORNEOS INTERNACIONALES (CHAMPIONS LEAGUE, UEFA EUROPA LEAGUE & COPA DEL MUNDO) */}
-      <div className='p-1.5 bg-slate-900/60 backdrop-blur-xl rounded-3xl border border-white/10 shadow-xl grid grid-cols-3 gap-1.5'>
+      <div className='p-1.5 cn-stadium-panel backdrop-blur-xl rounded-3xl grid grid-cols-3 gap-1.5'>
         {/* Champions League */}
         <button
           onClick={() => { 
@@ -505,18 +518,18 @@ export const HubView = ({
       </div>
 
       {/* LIGAS NACIONALES (ACORDEÓN ELEGANTE) */}
-      <section className='bg-slate-900/60 backdrop-blur-xl rounded-3xl border border-white/10 overflow-hidden shadow-xl'>
+      <section className='cn-stadium-panel backdrop-blur-xl rounded-3xl overflow-hidden'>
         <button
           onClick={() => setShowLeagues(!showLeagues)}
-          className='w-full p-4 flex items-center justify-between hover:bg-white/5 active:bg-white/10 transition-all text-left group'
+          className='w-full p-4 flex items-center justify-between hover:bg-sky-400/5 active:bg-sky-400/10 transition-all text-left group'
         >
           <div className='flex items-center gap-3.5 min-w-0'>
-            <div className='w-11 h-11 rounded-2xl bg-emerald-500/20 border border-emerald-500/30 flex items-center justify-center text-emerald-400 shrink-0 shadow-inner group-hover:scale-105 transition-transform'>
+            <div className='w-11 h-11 rounded-2xl bg-sky-500/20 border border-sky-400/35 flex items-center justify-center text-sky-300 shrink-0 shadow-inner group-hover:scale-105 transition-transform'>
               <ShieldIcon size={20} />
             </div>
             <div className='min-w-0'>
               <h3 className='text-xs sm:text-sm font-black uppercase italic text-white tracking-wide truncate'>
-                Ligas Nacionales (7 Ligas)
+                Ligas Nacionales (8 Ligas)
               </h3>
               <p className='text-[9.5px] text-slate-300 font-bold uppercase tracking-wider mt-0.5'>
                 1ª y 2ª División · Ascensos y Descensos
@@ -606,9 +619,9 @@ export const HubView = ({
       <div className='grid grid-cols-2 gap-3 pt-1'>
         <button
           onClick={() => setView('archive')}
-          className='p-3.5 bg-slate-900/60 backdrop-blur-xl rounded-2xl border border-white/10 flex items-center justify-center gap-2.5 hover:bg-slate-800/60 hover:border-amber-400/40 active:scale-[0.98] transition-all group'
+          className='p-3.5 cn-stadium-panel backdrop-blur-xl rounded-2xl flex items-center justify-center gap-2.5 hover:border-sky-400/45 active:scale-[0.98] transition-all group'
         >
-          <div className='w-8 h-8 rounded-xl bg-amber-500/20 border border-amber-400/30 flex items-center justify-center text-amber-400 shrink-0 group-hover:scale-110 transition-transform'>
+          <div className='w-8 h-8 rounded-xl bg-amber-400/15 border border-amber-300/35 flex items-center justify-center text-amber-300 shrink-0 group-hover:scale-110 transition-transform'>
             <History size={16} />
           </div>
           <div className='text-left min-w-0'>
@@ -619,9 +632,9 @@ export const HubView = ({
 
         <button
           onClick={() => setView('rules')}
-          className='p-3.5 bg-slate-900/60 backdrop-blur-xl rounded-2xl border border-white/10 flex items-center justify-center gap-2.5 hover:bg-slate-800/60 hover:border-blue-400/40 active:scale-[0.98] transition-all group'
+          className='p-3.5 cn-stadium-panel backdrop-blur-xl rounded-2xl flex items-center justify-center gap-2.5 hover:border-sky-400/45 active:scale-[0.98] transition-all group'
         >
-          <div className='w-8 h-8 rounded-xl bg-blue-500/20 border border-blue-400/30 flex items-center justify-center text-blue-400 shrink-0 group-hover:scale-110 transition-transform'>
+          <div className='w-8 h-8 rounded-xl bg-sky-500/20 border border-sky-400/35 flex items-center justify-center text-sky-300 shrink-0 group-hover:scale-110 transition-transform'>
             <Info size={16} />
           </div>
           <div className='text-left min-w-0'>
@@ -631,9 +644,9 @@ export const HubView = ({
         </button>
       </div>
 
-      <footer className='pt-4 pb-2 text-center opacity-50'>
-        <p className='text-[8.5px] font-black uppercase tracking-widest text-slate-300'>
-          Dice Football Hub · Champions Night Edition
+      <footer className='pt-4 pb-2 text-center opacity-70'>
+        <p className='text-[8.5px] font-black uppercase tracking-widest text-sky-200/80'>
+          Dice Football Hub · Noche de Champions
         </p>
       </footer>
     </div>

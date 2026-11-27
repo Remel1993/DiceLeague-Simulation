@@ -19,7 +19,7 @@ import {
   APP_ID, LEAGUE_IDS, SEASON_KEY, DEFAULT_SEASON_STATE, 
   divTotalRounds, leagueTotalRounds, divPendingAt, leaguePendingAt, 
   leagueSeasonOver, leagueProgressLabel, computeLeagueNewSeason, 
-  generateLeagueSchedule, buildStandingsSnapshot, isLeagueFinished 
+  generateLeagueSchedule, buildStandingsSnapshot, isLeagueFinished, pruneCompsForStorage
 } from '@/lib/leagueEngine';
 import { 
   buildUELKnockout, buildCLPool, drawKnockoutGroups, 
@@ -47,7 +47,8 @@ import {
   isEuropaLeagueWeek, getNextEuropaLeagueWeek,
   isWorldCupMatchWeek, getNextWorldCupWeek,
   getWeekForLeagueMatchday, getLeagueMatchdayForWeek,
-  getExpectedCupMatchdayForWeek, getLatestExpectedCupMatchdayUpToWeek, getCompetitionWeekStatus
+  getExpectedCupMatchdayForWeek, getLatestExpectedCupMatchdayUpToWeek, getCompetitionWeekStatus,
+  isTransferMarketOpen, findNextPlayableWeek
 } from '@/lib/seasonCalendar';
 import { sanitizeChampionsBracket, syncChampionsRepescadosToUEL, sanitizeEuropaLeagueTeams } from '@/lib/championsSanitizer';
 import { ALL_WORLD_CUP_TEAMS, buildDynamicWCPool } from '@/lib/worldCup';
@@ -209,7 +210,7 @@ function DiceFootballApp() {
     return defaultComps;
   });
 
-  useEffect(() => { try { window.localStorage.setItem(`${APP_ID}_comps`, JSON.stringify(comps)); } catch(e){} }, [comps]);
+  useEffect(() => { try { window.localStorage.setItem(`${APP_ID}_comps`, JSON.stringify(pruneCompsForStorage(comps, 38))); } catch(e){} }, [comps]);
 
   // Recupera en el registro permanente cualquier edición que todavía exista
   // en el historial visual de una partida creada antes del palmarés acumulativo.
@@ -2613,6 +2614,7 @@ function DiceFootballApp() {
 
     const hasChampions = weekData?.fixtures?.some(f => f.competicion === 'CHAMPIONS' && f.esPartido);
     const hasEuropa = weekData?.fixtures?.some(f => f.competicion === 'EUROPA_LEAGUE' && f.esPartido);
+    const hasWorldCup = weekData?.fixtures?.some(f => f.competicion === 'MUNDIAL' && f.esPartido);
     const hasLeague = weekData?.fixtures?.some(f => f.competicion === 'LIGA' && f.esPartido);
 
     const expClMd = getExpectedCupMatchdayForWeek('C1', currentWk);
@@ -3046,6 +3048,11 @@ function DiceFootballApp() {
         }
       }
 
+      // 2c. Copa del Mundo (C2): sincronización automática en semanas FIFA si fue inicializada
+      if (hasWorldCup && next['C2']?.teams?.length > 0 && !next['C2'].showWinner && next['C2'].phase !== 'Terminado') {
+        next['C2'] = simulateSingleCupStage(next['C2'], 'C2');
+      }
+
       // 3. Si alcanzamos o superamos la semana 42 (Cierre de Temporada), resolver cualquier liga o copa que quede pendiente al 100%
       if (currentWk >= 42) {
         LEAGUE_IDS.forEach(id => {
@@ -3290,6 +3297,72 @@ function DiceFootballApp() {
   };
 
   const simulateUntilNextMatch = () => {
+    const currentWk = seasonState.currentWeek || 1;
+    const isCareerAliveInC1 = Boolean(career?.active && careerClInfo?.alive && !careerClInfo?.champion && !comps['C1']?.showWinner && comps['C1']?.phase !== 'Terminado');
+    const isCareerAliveInC3 = Boolean(career?.active && careerUelInfo?.alive && !careerUelInfo?.champion && !comps['C3']?.showWinner && comps['C3']?.phase !== 'Terminado');
+    const hasWcActive = Boolean(comps?.['C2']?.teams?.length && !comps['C2']?.showWinner && comps['C2']?.phase !== 'Terminado');
+
+    const targetWk = findNextPlayableWeek(currentWk, {
+      careerActive: Boolean(career?.active),
+      careerDivisionFinished: Boolean(careerDivisionFinished),
+      careerPlaysCl: isCareerAliveInC1,
+      careerPlaysUel: isCareerAliveInC3,
+      hasWorldCupActive: hasWcActive
+    });
+
+    if (targetWk && targetWk > currentWk) {
+      // Comprobar si todas las semanas intermedias son de trámite/hito (sin partidos jugables)
+      let allIntermediateIdle = true;
+      for (let wk = currentWk; wk < targetWk; wk++) {
+        const sem = getSemanaCalendario(wk);
+        if (sem?.fixtures?.some(f => f.esPartido && (f.competicion !== 'MUNDIAL' || hasWcActive))) {
+          allIntermediateIdle = false;
+          break;
+        }
+      }
+
+      if (allIntermediateIdle) {
+        const skippedWeeks = targetWk - currentWk;
+        if (career?.active) {
+          setCareer(c => {
+            if (!c.active) return c;
+            let nextState = { ...c };
+            const currentComp = comps[c.compId];
+            const currentTeams = currentComp ? (c.div === 2 ? currentComp.teams2 : currentComp.teams) || [] : [];
+            const completed = [...(c.completedOfficeWeeks || [])];
+            for (let wk = currentWk; wk < targetWk; wk++) {
+              if (!completed.includes(wk)) completed.push(wk);
+              const resolved = resolveCareerApplicationAndOffers(nextState, {
+                currentTeams,
+                matchdayLabel: careerMd,
+                season: seasonState.season || 1
+              });
+              nextState = {
+                ...nextState,
+                activeApplication: resolved.activeApplication,
+                offers: resolved.offers,
+                applicationHistory: resolved.applicationHistory,
+                pendingAppResolutionModal: resolved.appResolutionModal || nextState.pendingAppResolutionModal
+              };
+            }
+            return { ...nextState, completedOfficeWeeks: completed };
+          });
+        }
+        const targetSem = getSemanaCalendario(targetWk);
+        setMilestoneToast({
+          title: `Avance rápido (${skippedWeeks} sem.) · Semana ${targetWk}`,
+          desc: targetSem?.fixtures?.find(f => f.esPartido)?.title || 'Tu próximo partido está listo para disputarse.',
+          week: targetWk
+        });
+        setSeasonState(s => ({
+          ...s,
+          currentWeek: targetWk,
+          globalMatchday: getLeagueMatchdayForWeek(targetWk) || s.globalMatchday
+        }));
+        return;
+      }
+    }
+
     simulateSeasonWeek();
   };
 
@@ -5652,9 +5725,11 @@ function DiceFootballApp() {
     }));
   };
 
-  // Postulación activa a un club vacante (máximo 1 activa, evaluación a ciegas de 3 semanas)
+  // Postulación activa a un club vacante (máximo 1 activa, sólo en las 2 ventanas anuales: Sem. 1-2 y Sem. 21-24)
   const submitCareerApplication = (vacancy) => {
     if (!vacancy) return;
+    const currentWk = seasonState.currentWeek || 1;
+    if (!isTransferMarketOpen(currentWk)) return;
     const season = seasonState.season || 1;
     setCareer(c => {
       if (c.activeApplication) return c; // Límite: máximo 1 postulación activa a la vez
@@ -7489,9 +7564,9 @@ function DiceFootballApp() {
         </AnimatePresence>
 
         {/* HEADER RESPONSIVO OPTIMIZADO PARA MÓVIL */}
-        <header className='flex items-center justify-between gap-2.5 mb-4 bg-slate-900/50 backdrop-blur-md p-2.5 sm:p-3.5 rounded-2xl border border-white/10'>
+        <header className='flex items-center justify-between gap-2.5 mb-4 cn-stadium-panel backdrop-blur-xl p-2.5 sm:p-3.5 rounded-2xl'>
           <div className='flex items-center gap-3 min-w-0'>
-            <button onClick={() => setView('hub')} className='p-2.5 bg-slate-900/80 hover:bg-slate-800 rounded-xl text-slate-200 border border-white/10 active:scale-95 transition-all shrink-0' title='Volver al Menú Principal'><ChevronLeft size={20} /></button>
+            <button onClick={() => setView('hub')} className='p-2.5 bg-[#060B19]/75 hover:bg-slate-800 rounded-xl text-slate-200 border border-sky-400/20 active:scale-95 transition-all shrink-0' title='Volver al Menú Principal'><ChevronLeft size={20} /></button>
             {activeCompId && (
               <div className='w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-white border border-slate-200/90 shadow-xl p-2 flex items-center justify-center shrink-0 hover:scale-105 transition-transform'>
                 <CompetitionLogo compId={activeCompId} size={44} showBackground={false} />
@@ -7500,7 +7575,7 @@ function DiceFootballApp() {
             <div className='min-w-0'>
               <h2 className='text-sm sm:text-base md:text-lg font-black italic uppercase truncate drop-shadow-md text-white'>{activeComp?.name}</h2>
               {activeComp.type !== 'league' && (
-                <span className='text-[8px] sm:text-[9px] font-black text-blue-300 uppercase tracking-widest block truncate'>
+                <span className='text-[8px] sm:text-[9px] font-black text-sky-300 uppercase tracking-widest block truncate'>
                   {cupTournamentEnded ? '🏆 Torneo Finalizado' : `Fase: ${activeComp.phase}`}
                 </span>
               )}
@@ -7509,14 +7584,14 @@ function DiceFootballApp() {
           <div className='flex items-center gap-1.5 shrink-0'>
             <button
               onClick={() => setShowChampionsHistory(true)}
-              className='flex items-center gap-1 px-2.5 py-2 bg-amber-500/20 text-amber-300 rounded-xl border border-amber-400/40 text-[9px] font-black uppercase tracking-wider active:scale-95 transition-all shadow-md shrink-0'
+              className='flex items-center gap-1 px-2.5 py-2 bg-amber-400/15 text-amber-300 rounded-xl border border-amber-300/35 text-[9px] font-black uppercase tracking-wider active:scale-95 transition-all shadow-md shrink-0'
               title='Palmarés e Historial'
             >
-              <Trophy size={13} className='text-amber-400 shrink-0' /> <span className='hidden xs:inline sm:inline'>Palmarés</span>
+              <Trophy size={13} className='text-amber-300 shrink-0' /> <span className='hidden xs:inline sm:inline'>Palmarés</span>
             </button>
             <button
               onClick={manualSave}
-              className='p-2 bg-blue-600/30 text-blue-300 hover:bg-blue-600/50 rounded-xl border border-blue-500/40 active:scale-95 shrink-0'
+              className='p-2 bg-sky-500/20 text-sky-300 hover:bg-sky-500/35 rounded-xl border border-sky-400/35 active:scale-95 shrink-0'
               title='Guardar Estado'
             >
               <Save size={16}/>
@@ -7525,9 +7600,9 @@ function DiceFootballApp() {
         </header>
 
         {isLeague && (
-          <div className='flex mb-6 bg-slate-900/40 p-1 rounded-2xl border border-white/10 backdrop-blur-md'>
-            <button onClick={() => setViewDiv(1)} className={`flex-1 py-2.5 text-[10px] font-black uppercase italic rounded-[10px] transition-all ${!isDiv2 ? 'bg-blue-600 text-white shadow-md' : 'text-slate-400 hover:text-white'}`}>1ª División</button>
-            <button onClick={() => setViewDiv(2)} className={`flex-1 py-2.5 text-[10px] font-black uppercase italic rounded-[10px] transition-all ${isDiv2 ? 'bg-emerald-600 text-white shadow-md' : 'text-slate-400 hover:text-white'}`}>2ª División</button>
+          <div className='flex mb-6 cn-stadium-panel p-1 rounded-2xl backdrop-blur-md'>
+            <button onClick={() => setViewDiv(1)} className={`flex-1 py-2.5 text-[10px] font-black uppercase italic rounded-[10px] transition-all ${!isDiv2 ? 'cn-primary-cta shadow-md' : 'text-slate-300 hover:text-white'}`}>1ª División</button>
+            <button onClick={() => setViewDiv(2)} className={`flex-1 py-2.5 text-[10px] font-black uppercase italic rounded-[10px] transition-all ${isDiv2 ? 'bg-gradient-to-r from-emerald-400 to-teal-500 text-[#060B19] shadow-md' : 'text-slate-300 hover:text-white'}`}>2ª División</button>
           </div>
         )}
 
@@ -7901,7 +7976,7 @@ function DiceFootballApp() {
         )}
 
         {!currentShowWinner && !cupTournamentEnded && !leagueDivDone && currentMatch && (
-          <section className='bg-gradient-to-br from-blue-700/80 to-indigo-900/80 backdrop-blur-md rounded-[2.5rem] p-6 shadow-2xl relative overflow-hidden border border-white/20'>
+          <section className='bg-gradient-to-br from-[#0F244D]/90 via-[#0E1730]/92 to-[#09132E]/95 backdrop-blur-xl rounded-[2.5rem] p-6 shadow-[0_20px_50px_rgba(14,165,233,0.18)] relative overflow-hidden border border-sky-400/30'>
             <div className='flex justify-between items-start mb-6'>
               <div className='flex flex-col items-center w-24'>
                 <Shield color1={homeTeam?.color1} color2={homeTeam?.color2} initial={homeTeam?.name} size='lg' isFlag={homeTeam?.isFlag} />
@@ -8768,16 +8843,17 @@ function DiceFootballApp() {
   );
 
   return (
-    <div className='relative min-h-screen selection:bg-cyan-500/30 font-sans text-slate-100 overflow-hidden'>
+    <div className='relative min-h-screen bg-[#060B19] selection:bg-sky-400/30 font-sans text-slate-100 overflow-hidden'>
       {/* Unified Application Background */}
       <div
-        className='fixed inset-0 bg-cover bg-center bg-no-repeat z-0 scale-105 transition-all duration-700 opacity-100'
+        className='fixed inset-0 bg-cover bg-center bg-no-repeat z-0 scale-105 transition-all duration-700 opacity-70'
         style={{ backgroundImage: `url(${appBackgroundBg}), url(${appBackgroundFallback}), url('/backgrounds/champions-stadium.svg')` }}
       />
 
-      {/* Balanced Dark Vignette for UI Legibility */}
-      <div className='fixed inset-0 bg-gradient-to-b from-slate-950/60 via-slate-950/45 to-slate-950/80 z-0 backdrop-blur-[0.5px] pointer-events-none transition-all duration-500' />
-      <div className='fixed top-0 inset-x-0 h-72 bg-blue-950/20 blur-3xl z-0 pointer-events-none' />
+      {/* Champions Night Stadium Floodlight Vignette */}
+      <div className='fixed inset-0 bg-gradient-to-b from-[#060B19]/85 via-[#081024]/65 to-[#060B19]/95 z-0 backdrop-blur-[0.5px] pointer-events-none transition-all duration-500' />
+      <div className='fixed -top-24 left-1/2 -translate-x-1/2 w-[520px] h-80 bg-sky-500/18 blur-[110px] z-0 pointer-events-none rounded-full' />
+      <div className='fixed bottom-0 inset-x-0 h-56 bg-blue-950/35 blur-3xl z-0 pointer-events-none' />
 
       <div className='relative z-10 max-w-md mx-auto min-h-screen flex flex-col'>
         <AnimatePresence mode='wait'>

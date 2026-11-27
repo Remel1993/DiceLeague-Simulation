@@ -33,31 +33,31 @@ export const ArchiveView = ({ setView, archive = [], selectedArchiveEntry, setSe
   return (
   <div className='flex-grow flex flex-col'>
 
-    <header className='flex items-center gap-3 mb-8 px-4'>
-      <button onClick={() => selectedArchiveEntry ? setSelectedArchiveEntry(null) : setView('hub')} className='p-3 bg-slate-900/30 backdrop-blur-md rounded-2xl text-slate-300 hover:text-white active:scale-95 transition-all border border-white/10'><ChevronLeft /></button>
-      <h2 className='text-xl font-black uppercase italic text-yellow-500 drop-shadow-md'>Salón de la Fama</h2>
+    <header className='flex items-center gap-3 mb-6 pt-4 px-4'>
+      <button onClick={() => selectedArchiveEntry ? setSelectedArchiveEntry(null) : setView('hub')} className='p-3 bg-[#0E1730]/80 backdrop-blur-md rounded-2xl text-slate-200 hover:text-white active:scale-95 transition-all border border-sky-400/20'><ChevronLeft /></button>
+      <h2 className='text-xl font-black uppercase italic text-transparent bg-clip-text bg-gradient-to-r from-white via-slate-100 to-sky-300 drop-shadow-md'>Salón de la Fama</h2>
     </header>
 
     <div className='px-4 pb-8'>
       {!selectedArchiveEntry ? (
         <div className='space-y-6'>
           {/* PALMARES Y ESTRELLAS POR COMPETICIÓN */}
-          <div className='bg-slate-900/50 backdrop-blur-md rounded-3xl border border-amber-400/20 p-4 shadow-xl'>
+          <div className='cn-stadium-panel backdrop-blur-xl rounded-3xl p-4'>
             <div className='flex items-center justify-between mb-3'>
               <div className='flex items-center gap-2'>
-                <Trophy size={16} className='text-amber-400' />
-                <h3 className='text-xs font-black text-amber-300 uppercase tracking-wider italic'>Palmarés y Estrellas Históricas</h3>
+                <Trophy size={16} className='text-amber-300' />
+                <h3 className='text-xs font-black text-sky-200 uppercase tracking-wider italic'>Palmarés y Estrellas Históricas</h3>
               </div>
-              <div className='flex bg-slate-950/80 rounded-xl p-0.5 border border-white/10'>
+              <div className='flex bg-[#060B19]/90 rounded-xl p-0.5 border border-sky-400/20'>
                 <button
                   onClick={() => setArchiveLeagueDiv(1)}
-                  className={`px-2.5 py-1 rounded-lg text-[8px] font-black uppercase tracking-wider transition-all ${archiveLeagueDiv === 1 ? 'bg-amber-500 text-slate-950 font-black shadow-md' : 'text-slate-400 hover:text-white'}`}
+                  className={`px-2.5 py-1 rounded-lg text-[8px] font-black uppercase tracking-wider transition-all ${archiveLeagueDiv === 1 ? 'cn-primary-cta shadow-md' : 'text-slate-400 hover:text-white'}`}
                 >
                   1ª Div
                 </button>
                 <button
                   onClick={() => setArchiveLeagueDiv(2)}
-                  className={`px-2.5 py-1 rounded-lg text-[8px] font-black uppercase tracking-wider transition-all ${archiveLeagueDiv === 2 ? 'bg-emerald-500 text-slate-950 font-black shadow-md' : 'text-slate-400 hover:text-white'}`}
+                  className={`px-2.5 py-1 rounded-lg text-[8px] font-black uppercase tracking-wider transition-all ${archiveLeagueDiv === 2 ? 'bg-emerald-400 text-[#060B19] font-black shadow-md' : 'text-slate-400 hover:text-white'}`}
                 >
                   2ª Div
                 </button>

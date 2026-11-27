@@ -149,3 +149,26 @@ export const generateLeagueSchedule = (teams: any[], twoLegged = true) => {
   }
   return rounds;
 };
+
+// Reduce el tamaño persistido en localStorage manteniendo tablas, llaves y palmarés intactos
+export const pruneCompsForStorage = (comps: Record<string, any>, maxHistory = 38): Record<string, any> => {
+  if (!comps || typeof comps !== 'object') return comps;
+  const next: Record<string, any> = {};
+  Object.keys(comps).forEach(key => {
+    const c = comps[key];
+    if (!c || typeof c !== 'object') {
+      next[key] = c;
+      return;
+    }
+    const copy: any = { ...c };
+    if (Array.isArray(copy.history) && copy.history.length > maxHistory) {
+      copy.history = copy.history.slice(0, maxHistory);
+    }
+    if (Array.isArray(copy.history2) && copy.history2.length > maxHistory) {
+      copy.history2 = copy.history2.slice(0, maxHistory);
+    }
+    next[key] = copy;
+  });
+  return next;
+};
+

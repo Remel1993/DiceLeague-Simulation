@@ -9,11 +9,19 @@ import {
   calculateBoardConfidence,
   evaluateApplication,
   fireChance,
-  buildOffers
+  buildOffers,
+  generateLeagueSchedule as careerGenerateLeagueSchedule
 } from './career';
-import { getLeagueMatchdayForWeek, getWeekForLeagueMatchday, getSemanaCalendario } from './seasonCalendar';
+import {
+  getLeagueMatchdayForWeek,
+  getWeekForLeagueMatchday,
+  getSemanaCalendario,
+  isTransferMarketOpen,
+  getTransferMarketWindow,
+  findNextPlayableWeek
+} from './seasonCalendar';
 import { buildCLPool, buildUELKnockout } from './knockoutEngine';
-import { LEAGUE_IDS } from './leagueEngine';
+import { LEAGUE_IDS, generateLeagueSchedule, pruneCompsForStorage } from './leagueEngine';
 import { PRESETS } from './presets';
 
 const buildMockLeagues = () => {
@@ -277,3 +285,45 @@ test('buildOffers always generates EA Sports FIFA-style offers at season end acr
   assert.ok(firedOffers.length >= 2, 'Fired manager must receive guaranteed rescue offers');
   assert.ok(firedOffers.every((o: any) => o.isRescue === true));
 });
+
+test('transfer market is strictly open twice a year (Summer Weeks 1-2 and Winter Weeks 21-24)', () => {
+  for (let wk = 1; wk <= 42; wk++) {
+    const expectedOpen = (wk >= 1 && wk <= 2) || (wk >= 21 && wk <= 24);
+    assert.equal(isTransferMarketOpen(wk), expectedOpen, `Week ${wk} market open state should be ${expectedOpen}`);
+    const info = getTransferMarketWindow(wk);
+    assert.equal(info.isOpen, expectedOpen);
+    if (wk <= 2) assert.equal(info.windowId, 'SUMMER');
+    else if (wk >= 21 && wk <= 24) assert.equal(info.windowId, 'WINTER');
+    else assert.equal(info.windowId, 'CLOSED');
+  }
+  assert.equal(getTransferMarketWindow(10).nextWindowWeek, 21);
+  assert.equal(getTransferMarketWindow(30).nextWindowWeek, 1);
+  assert.ok(getSemanaCalendario(21)?.fixtures?.some(f => f.id === 'w21-market-open'));
+});
+
+test('deduplicated generateLeagueSchedule, pruneCompsForStorage and findNextPlayableWeek behave deterministically', () => {
+  assert.equal(careerGenerateLeagueSchedule, generateLeagueSchedule);
+  const sampleTeams = Array.from({ length: 6 }, (_, i) => ({ id: i + 1, name: `Club ${i + 1}` }));
+  const schedule = generateLeagueSchedule(sampleTeams, true);
+  assert.equal(schedule.length, 10);
+  assert.ok(schedule.every(r => r.length === 3));
+
+  const bloatedComps = {
+    L1: {
+      id: 'L1',
+      teams: sampleTeams,
+      history: Array.from({ length: 65 }, (_, i) => ({ day: i + 1 })),
+      history2: Array.from({ length: 50 }, (_, i) => ({ day: i + 1 }))
+    }
+  };
+  const pruned = pruneCompsForStorage(bloatedComps, 38);
+  assert.equal(pruned.L1.history.length, 38);
+  assert.equal(pruned.L1.history2.length, 38);
+  assert.equal(pruned.L1.teams.length, 6);
+
+  assert.equal(findNextPlayableWeek(1, { careerActive: true }), 3);
+  assert.equal(findNextPlayableWeek(2, { careerActive: true, careerPlaysCl: false }), 3);
+  assert.equal(findNextPlayableWeek(41, { careerActive: true, careerDivisionFinished: true, careerPlaysCl: true }), 41);
+  assert.equal(findNextPlayableWeek(41, { careerActive: true, careerDivisionFinished: true, careerPlaysCl: false, careerPlaysUel: false }), null);
+});
+

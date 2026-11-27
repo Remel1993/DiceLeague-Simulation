@@ -21,7 +21,8 @@ import {
   isChampionsWeek, isEuropaLeagueWeek, getNextChampionsWeek, getNextEuropaLeagueWeek,
   isChampionsDrawWeek, isChampionsMatchWeek, isEuropaLeagueDrawWeek, isEuropaLeagueMatchWeek,
   getNextEuropaLeagueMatchWeek, getExpectedCupMatchdayForWeek, getLatestExpectedCupMatchdayUpToWeek,
-  getLeagueMatchdayForWeek, getSemanaCalendario
+  getLeagueMatchdayForWeek, getSemanaCalendario,
+  isTransferMarketOpen, getTransferMarketWindow, TRANSFER_WINDOWS
 } from '../lib/seasonCalendar';
 import { TrainingModal } from './TrainingModal';
 import { TrainingDrillModal } from './TrainingDrillModal';
@@ -36,13 +37,13 @@ import { DeleteCareerModal } from './DeleteCareerModal';
 import { CareerHistoryArchiveModal } from './CareerHistoryArchiveModal';
 
 const Panel = ({ children, className = '' }) => (
-  <div className={`bg-slate-900/40 backdrop-blur-md rounded-[2rem] border border-white/10 shadow-lg ${className}`}>
+  <div className={`cn-stadium-panel backdrop-blur-xl rounded-[2rem] ${className}`}>
     {children}
   </div>
 );
 
-const Stat = ({ label, value, hint, accent = 'emerald' }) => (
-  <div className='flex-1 bg-black/30 rounded-2xl px-3 py-2.5 border border-white/5'>
+const Stat = ({ label, value, hint, accent = 'sky' }) => (
+  <div className='flex-1 bg-[#060B19]/65 rounded-2xl px-3 py-2.5 border border-sky-300/10'>
     <p className={`text-[8px] font-black uppercase tracking-widest text-${accent}-400`}>{label}</p>
     <p className='text-lg font-black italic text-white tabular-nums leading-tight'>{value}</p>
     {hint && <p className='text-[8px] font-bold uppercase text-slate-400 tracking-wider'>{hint}</p>}
@@ -53,14 +54,14 @@ const TabButton = ({ active, onClick, icon, label, badge }) => (
   <button
     onClick={onClick}
     className={`min-w-[62px] px-2.5 py-2 flex flex-col items-center justify-center gap-1 rounded-[14px] shrink-0 transition-all relative ${
-      active ? 'bg-amber-500 text-slate-950 shadow-md scale-[1.02]' : 'text-slate-400 hover:text-white hover:bg-white/5'
+      active ? 'cn-primary-cta scale-[1.02]' : 'text-slate-400 hover:text-white hover:bg-sky-400/10'
     }`}
   >
     {icon}
     <span className='text-[8px] font-black uppercase italic tracking-wider whitespace-nowrap'>{label}</span>
     {badge != null && badge !== 0 && badge !== '' && (
       <span className={`absolute -top-1 -right-1 px-1.5 py-0.2 rounded-full text-[7px] font-black leading-tight shadow-sm ${
-        active ? 'bg-slate-950 text-amber-400' : 'bg-amber-500 text-slate-950'
+        active ? 'bg-[#060B19] text-sky-300 border border-sky-400/30' : 'bg-sky-400 text-[#060B19]'
       }`}>
         {badge}
       </span>
@@ -180,10 +181,10 @@ export const CareerSelectView = ({ candidates, leagueName, onBack, onStart, onSe
     <div className='flex-grow px-4 pb-20'>
       <div className='flex items-center justify-between py-6'>
         <div className='flex items-center gap-3'>
-          <button onClick={onBack} className='p-2 bg-slate-900/30 backdrop-blur-md rounded-xl active:scale-95 transition-all border border-white/10'><ChevronLeft /></button>
+          <button onClick={onBack} className='p-2 bg-[#0E1730]/80 backdrop-blur-md rounded-xl active:scale-95 transition-all border border-sky-400/20 text-slate-200 hover:text-white'><ChevronLeft /></button>
           <div>
-            <h2 className='text-xl font-black italic uppercase drop-shadow-md'>Modo Carrera</h2>
-            <p className='text-[9px] font-bold uppercase tracking-widest text-amber-400'>Elige tu proyecto</p>
+            <h2 className='text-xl font-black italic uppercase text-transparent bg-clip-text bg-gradient-to-r from-white via-slate-100 to-sky-300 drop-shadow-md'>Modo Carrera</h2>
+            <p className='text-[9px] font-bold uppercase tracking-widest text-sky-400'>Elige tu proyecto</p>
           </div>
         </div>
 
@@ -191,9 +192,9 @@ export const CareerSelectView = ({ candidates, leagueName, onBack, onStart, onSe
           {pastCareers && pastCareers.length > 0 && (
             <button
               onClick={() => setShowArchiveModal(true)}
-              className='bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 rounded-2xl px-3 py-2 text-[9px] font-black uppercase tracking-wider text-amber-300 flex items-center gap-1.5 active:scale-95 transition-all shadow-md'
+              className='bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/35 rounded-2xl px-3 py-2 text-[9px] font-black uppercase tracking-wider text-sky-200 flex items-center gap-1.5 active:scale-95 transition-all shadow-md'
             >
-              <Trophy size={14} className='text-amber-400' />
+              <Trophy size={14} className='text-amber-300' />
               Historial ({pastCareers.length})
             </button>
           )}
@@ -201,7 +202,7 @@ export const CareerSelectView = ({ candidates, leagueName, onBack, onStart, onSe
       </div>
 
       <Panel className='p-5 mb-5'>
-        <p className='text-[9px] font-black uppercase tracking-widest text-amber-400'>{leagueName} · 2ª División · Clase C</p>
+        <p className='text-[9px] font-black uppercase tracking-widest text-sky-400'>{leagueName} · 2ª División · Clase C</p>
         <h3 className='text-base font-black italic uppercase text-white mt-1'>Elige tu equipo</h3>
         <p className='text-[9px] font-bold uppercase tracking-wider text-slate-400 mt-1'>Clubes de bajo nivel</p>
         <p className='text-[10px] font-bold text-slate-300 mt-2 leading-relaxed'>
@@ -216,7 +217,7 @@ export const CareerSelectView = ({ candidates, leagueName, onBack, onStart, onSe
           value={manager}
           onChange={e => setManager(e.target.value)}
           placeholder='Tu nombre'
-          className='w-full bg-slate-900/50 border border-white/10 rounded-2xl px-4 py-3 text-sm font-bold text-white placeholder:text-slate-500 outline-none focus:border-amber-400/60'
+          className='w-full bg-[#0E1730]/80 border border-sky-300/20 rounded-2xl px-4 py-3 text-sm font-bold text-white placeholder:text-slate-500 outline-none focus:border-sky-400'
         />
       </div>
 
@@ -226,7 +227,7 @@ export const CareerSelectView = ({ candidates, leagueName, onBack, onStart, onSe
             key={t.id}
             onClick={() => setTeamId(t.id)}
             className={`w-full flex items-center gap-4 p-4 rounded-3xl border transition-all active:scale-95 backdrop-blur-md text-left ${
-              t.id === teamId ? 'bg-amber-600/40 border-amber-400 shadow-[0_0_20px_rgba(245,158,11,0.35)]' : 'bg-slate-900/40 border-white/10'
+              t.id === teamId ? 'bg-sky-500/20 border-sky-400 shadow-[0_0_24px_rgba(56,189,248,0.28)]' : 'bg-[#0E1730]/60 border-white/10 hover:border-sky-400/30'
             }`}
           >
             <Shield color1={t.color1} color2={t.color2} initial={t.name} size='md' isFlag={t.isFlag} />
@@ -381,10 +382,37 @@ export const CareerView = ({
 }) => {
   const { Shield, FormBadges, DieIcon } = ui;
   const [internalTab, setInternalTab] = useState('main');
-  const tab = externalTab !== undefined ? externalTab : internalTab;
-  const setTab = (newTab) => {
-    setInternalTab(newTab);
-    if (onExternalTabChange) onExternalTabChange(newTab);
+  const [compSubTab, setCompSubTab] = useState<'table' | 'calendar' | 'cl' | 'uel'>('table');
+  const [marketSubTab, setMarketSubTab] = useState<'jobs' | 'inbox'>('jobs');
+  const [careerSubTab, setCareerSubTab] = useState<'objectives' | 'legend'>('objectives');
+  const rawTab = externalTab !== undefined ? externalTab : internalTab;
+  const tab = rawTab === 'tactic'
+    ? 'squad'
+    : (rawTab === 'table' || rawTab === 'calendar' || rawTab === 'cl' || rawTab === 'uel')
+      ? 'competitions'
+      : rawTab === 'jobs'
+        ? 'market'
+        : (rawTab === 'objectives' || rawTab === 'legend')
+          ? 'career'
+          : rawTab;
+  const setTab = (newTab: string) => {
+    let targetTop = newTab;
+    if (newTab === 'tactic' || newTab === 'squad') {
+      targetTop = 'squad';
+    } else if (newTab === 'table' || newTab === 'calendar' || newTab === 'cl' || newTab === 'uel' || newTab === 'competitions') {
+      if (newTab !== 'competitions') setCompSubTab(newTab as any);
+      targetTop = 'competitions';
+    } else if (newTab === 'jobs' || newTab === 'inbox' || newTab === 'market') {
+      if (newTab === 'jobs') setMarketSubTab('jobs');
+      else if (newTab === 'inbox') setMarketSubTab('inbox');
+      else setMarketSubTab((career.offers || []).length > 0 ? 'inbox' : 'jobs');
+      targetTop = 'market';
+    } else if (newTab === 'objectives' || newTab === 'legend' || newTab === 'career') {
+      if (newTab !== 'career') setCareerSubTab(newTab as any);
+      targetTop = 'career';
+    }
+    setInternalTab(targetTop);
+    if (onExternalTabChange) onExternalTabChange(targetTop);
   };
   const [editingName, setEditingName] = useState(false);
   const [nameDraft, setNameDraft] = useState(career.manager || '');
@@ -499,8 +527,10 @@ export const CareerView = ({
   }, [currentMatchday, career.completedOfficeWeeks, totalRoundsCount]);
 
   const careerCurrentWeek = seasonState?.currentWeek || currentWeekInfo?.week || 1;
-  const isBlockingOfficeWeek = careerCurrentWeek <= 2 && !(career.completedOfficeWeeks || []).includes(careerCurrentWeek);
-  const isMarketOpen = careerCurrentWeek <= 2 || (careerCurrentWeek >= 21 && careerCurrentWeek <= 24);
+  const isPreseasonWeek = careerCurrentWeek <= 2;
+  const isBlockingOfficeWeek = false;
+  const marketWindow = useMemo(() => getTransferMarketWindow(careerCurrentWeek), [careerCurrentWeek]);
+  const isMarketOpen = isTransferMarketOpen(careerCurrentWeek);
   const isClDrawWeek = isChampionsDrawWeek(careerCurrentWeek);
   const isClMatchWeek = isChampionsMatchWeek(careerCurrentWeek);
   const isChampionsDate = isClDrawWeek || isClMatchWeek || allLeaguesFinished || championsFinished || clComp?.phase === 'Terminado' || clComp?.showWinner;
@@ -571,7 +601,7 @@ export const CareerView = ({
 
   const expLeagueMd = getLeagueMatchdayForWeek(careerCurrentWeek);
   const careerLeagueMd = (career.div === 2 ? comp?.matchday2 : comp?.matchday) || 0;
-  const isLeaguePending = careerCurrentWeek <= 40 && hasLeagueThisWeek && !divisionFinished && Boolean(nextFixture) && !isBlockingOfficeWeek && (careerLeagueMd < (expLeagueMd ?? (careerLeagueMd + 1)));
+  const isLeaguePending = careerCurrentWeek >= 3 && careerCurrentWeek <= 40 && hasLeagueThisWeek && !divisionFinished && Boolean(nextFixture) && (careerLeagueMd < (expLeagueMd ?? (careerLeagueMd + 1)));
 
   const totalPendingMatchesThisWeek = (isClPending ? 1 : 0) + (isUelPending ? 1 : 0) + (isLeaguePending ? 1 : 0);
 
@@ -1185,9 +1215,9 @@ export const CareerView = ({
   return (
     <div className='flex-grow flex flex-col px-4 pb-8'>
       <header className='flex items-center gap-3 py-5'>
-        <button onClick={onBack} className='p-2 bg-slate-900/30 backdrop-blur-md rounded-xl active:scale-95 transition-all border border-white/10'><ChevronLeft /></button>
+        <button onClick={onBack} className='p-2 bg-[#0E1730]/75 backdrop-blur-md rounded-xl active:scale-95 transition-all border border-sky-400/20 text-slate-200 hover:text-white'><ChevronLeft /></button>
         <div className='flex-grow min-w-0'>
-          <h1 className='text-2xl font-black uppercase italic tracking-tighter text-transparent bg-clip-text bg-gradient-to-r from-amber-300 via-yellow-400 to-amber-500 drop-shadow-md'>Modo Carrera</h1>
+          <h1 className='text-2xl font-black uppercase italic tracking-tighter text-transparent bg-clip-text bg-gradient-to-r from-white via-slate-100 to-sky-300 drop-shadow-md'>Modo Carrera</h1>
           {editingName ? (
             <div className='flex items-center gap-2 mt-1'>
               <input
@@ -1201,11 +1231,11 @@ export const CareerView = ({
                     setEditingName(false);
                   }
                 }}
-                className='bg-slate-900 border border-white/20 rounded-lg px-2 py-0.5 text-[10px] font-bold text-white outline-none focus:border-amber-400'
+                className='bg-[#0E1730] border border-sky-400/30 rounded-lg px-2 py-0.5 text-[10px] font-bold text-white outline-none focus:border-sky-400'
               />
               <button
                 onClick={() => { onRenameManager(nameDraft); setEditingName(false); }}
-                className='p-1.5 rounded-lg bg-amber-500 text-slate-950 active:scale-95 transition-all'
+                className='p-1.5 rounded-lg bg-sky-400 text-[#060B19] active:scale-95 transition-all'
               >
                 <Check size={13} />
               </button>
@@ -1222,7 +1252,7 @@ export const CareerView = ({
               className='flex items-center gap-1.5 text-[9px] font-bold uppercase tracking-widest text-slate-300 active:scale-95 transition-all'
             >
               {career.manager} · {band.label}
-              <Pencil size={10} className='text-amber-400' />
+              <Pencil size={10} className='text-sky-400' />
             </button>
           )}
         </div>
@@ -1231,7 +1261,7 @@ export const CareerView = ({
           {/* Acceso directo a Historial de Leyenda en cabecera */}
           <button
             onClick={() => setShowLegendModal(true)}
-            className='w-11 h-11 rounded-2xl bg-gradient-to-tr from-amber-500/30 to-yellow-400/20 border border-amber-500/40 flex items-center justify-center text-yellow-400 shrink-0 shadow-lg active:scale-95 transition-all'
+            className='w-11 h-11 rounded-2xl bg-gradient-to-tr from-sky-500/20 to-amber-400/15 border border-sky-400/35 flex items-center justify-center text-amber-300 shrink-0 shadow-lg active:scale-95 transition-all'
             title='Ver Perfil e Historial de Leyenda'
           >
             <Trophy size={20} />
@@ -1377,35 +1407,37 @@ export const CareerView = ({
         </div>
       )}
 
-      {/* BARRA DE PESTAÑAS (SCROLL HORIZONTAL SIN CORTES) */}
-      <Panel className='p-1.5 mb-4 overflow-x-auto no-scrollbar flex items-center gap-1 shrink-0'>
+      {/* BARRA DE NAVEGACIÓN PRINCIPAL (5 PESTAÑAS ÁGILES) */}
+      <Panel className='p-1.5 mb-4 grid grid-cols-5 gap-1 shrink-0'>
         <TabButton active={tab === 'main'} onClick={() => setTab('main')} icon={<Swords size={15} />} label='Partido' />
-        <TabButton active={tab === 'objectives'} onClick={() => setTab('objectives')} icon={<Target size={15} />} label='Objetivos' badge={`${coreMet}/${coreObjectives.length}`} />
-        <TabButton active={tab === 'tactic'} onClick={() => setTab('tactic')} icon={<ShieldCheck size={15} />} label='Táctica' />
-        <TabButton active={tab === 'squad'} onClick={() => setTab('squad')} icon={<Dumbbell size={15} />} label='Entreno' />
-        {isClQualified && (
-          <TabButton
-            active={tab === 'cl'}
-            onClick={() => setTab('cl')}
-            icon={<Trophy size={15} className={isChampionsDate ? 'text-yellow-400' : 'text-slate-500'} />}
-            label='Champions'
-            badge={!isChampionsDate ? `Sem. ${nextClWeek || 7}` : clPhaseText}
-          />
-        )}
-        {isUelQualified && (
-          <TabButton
-            active={tab === 'uel'}
-            onClick={() => setTab('uel')}
-            icon={<Flame size={15} className={isEuropaDate ? 'text-amber-500' : 'text-slate-500'} />}
-            label='Europa League'
-            badge={!isEuropaDate ? `Sem. ${nextUelWeek || 20}` : uelPhaseText}
-          />
-        )}
-        <TabButton active={tab === 'table'} onClick={() => setTab('table')} icon={<BarChart3 size={15} />} label='Tabla' />
-        <TabButton active={tab === 'calendar'} onClick={() => setTab('calendar')} icon={<Calendar size={15} />} label='Calendario' />
-        <TabButton active={tab === 'jobs'} onClick={() => setTab('jobs')} icon={<Briefcase size={15} />} label='Empleo' badge={marketVacancies?.length} />
-        <TabButton active={tab === 'market'} onClick={() => setTab('market')} icon={<Sparkles size={15} />} label='Buzón' badge={(career.offers || []).length || null} />
-        <TabButton active={tab === 'legend'} onClick={() => setTab('legend')} icon={<Award size={15} />} label='Leyenda' />
+        <TabButton
+          active={tab === 'squad'}
+          onClick={() => setTab('squad')}
+          icon={<Dumbbell size={15} />}
+          label='Plantilla'
+          badge={`${(career.tactic || base).att}-${(career.tactic || base).opp}-${(career.tactic || base).def}`}
+        />
+        <TabButton
+          active={tab === 'competitions'}
+          onClick={() => setTab('competitions')}
+          icon={<Trophy size={15} className={(isChampionsDate || isEuropaDate) ? 'text-amber-400' : ''} />}
+          label='Torneos'
+          badge={isClQualified ? 'UCL' : isUelQualified ? 'UEL' : (position ? `${position}º` : null)}
+        />
+        <TabButton
+          active={tab === 'market'}
+          onClick={() => setTab('market')}
+          icon={<Briefcase size={15} className={isMarketOpen ? 'text-sky-400' : ''} />}
+          label='Mercado'
+          badge={(career.offers || []).length > 0 ? career.offers.length : (isMarketOpen ? 'ABIERTA' : null)}
+        />
+        <TabButton
+          active={tab === 'career'}
+          onClick={() => setTab('career')}
+          icon={<Target size={15} />}
+          label='Carrera'
+          badge={`${coreMet}/${coreObjectives.length}`}
+        />
       </Panel>
 
       {/* TOAST DE NOTIFICACIÓN DE POSTULACIÓN */}
@@ -1780,94 +1812,84 @@ export const CareerView = ({
                   </div>
                 </Panel>
 
-              ) : isBlockingOfficeWeek ? (
-                /* HUB DE SEMANA DE OFICINA (PRETEMPORADA / APERTURA DE MERCADO DE VERANO) */
-                <Panel className='p-5 space-y-4 border-indigo-500/30 bg-gradient-to-br from-slate-900 via-slate-900/90 to-indigo-950/30'>
-                  <div className='flex items-center justify-between'>
+              ) : isPreseasonWeek ? (
+                /* PRETEMPORADA NO BLOQUEANTE Y VENTANA DE MERCADO DE VERANO */
+                <Panel className='p-5 space-y-4 border-sky-400/30 bg-gradient-to-br from-[#0E1730] via-[#111D3E] to-sky-950/45'>
+                  <div className='flex items-center justify-between gap-3'>
                     <div>
-                      <span className='text-[9px] font-black uppercase px-2.5 py-1 rounded-full bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 inline-block'>
+                      <span className='text-[9px] font-black uppercase tracking-wider text-sky-300 block'>
                         Semana {careerCurrentWeek} de 42 · Pretemporada
                       </span>
-                      <h3 className='text-base font-black uppercase italic text-white mt-1.5'>
+                      <h3 className='text-base font-black uppercase italic text-white mt-1'>
                         {careerCurrentWeek === 2
-                          ? 'Sorteo UEFA y Cierre de Mercado'
-                          : (currentWeekInfo?.officeInfo?.title || 'Apertura de Mercado de Verano')}
+                          ? 'Sorteo UEFA y Cierre de Mercado Verano'
+                          : 'Apertura de Mercado de Verano (Sem. 1–2)'}
                       </h3>
-                      <p className='text-[10px] font-bold text-indigo-200/90 mt-0.5'>
+                      <p className='text-[10px] font-bold text-slate-300 mt-0.5'>
                         {careerCurrentWeek === 2
-                          ? 'Definición de grupos europeos y recta final de fichajes'
-                          : (currentWeekInfo?.officeInfo?.subtitle || 'Planificación de Temporada y Mercado Laboral')}
+                          ? 'Última semana de la ventana estival antes del debut en la Jornada 1 (Semana 3).'
+                          : 'Primera ventana anual de traspasos abierta. Puedes explorar ofertas o saltar directo al debut liguero.'}
                       </p>
                     </div>
-                    <div className='w-12 h-12 rounded-2xl bg-indigo-500/20 text-indigo-400 flex items-center justify-center shrink-0 border border-indigo-500/30 shadow-lg'>
-                      {isMarketOpen ? <Briefcase size={22} /> : <Calendar size={22} />}
+                    <div className='w-11 h-11 rounded-2xl bg-sky-500/20 text-sky-300 flex items-center justify-center shrink-0 border border-sky-400/35 shadow-lg'>
+                      <Briefcase size={20} />
                     </div>
                   </div>
 
-                  <div className='bg-black/40 rounded-2xl p-3.5 border border-white/5 space-y-2'>
-                    <p className='text-[10px] font-bold text-slate-200 leading-relaxed'>
-                      {careerCurrentWeek === 2
-                        ? 'Esta semana se celebran los sorteos continentales y concluye la ventana de verano antes del debut liguero en la Semana 3.'
-                        : (currentWeekInfo?.officeInfo?.desc || 'Ventana oficial de fichajes y contratación de directores técnicos antes del arranque de la liga.')}
-                    </p>
-                    {isMarketOpen ? (
-                      <div className='flex items-center gap-2 text-[8px] font-black uppercase text-emerald-400 pt-1 border-t border-white/5'>
-                        <span className='w-2 h-2 rounded-full bg-emerald-400' />
-                        Mercado Laboral Abierto: puedes postularte a vacantes en la pestaña "Empleo"
-                      </div>
-                    ) : (
-                      <div className='flex items-center gap-2 text-[8px] font-black uppercase text-slate-400 pt-1 border-t border-white/5'>
-                        <span className='w-2 h-2 rounded-full bg-slate-400' />
-                        Sin jornada liguera: aprovecha para entrenar o ajustar táctica
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Acciones rápidas de oficina */}
+                  {/* Accesos rápidos sin bloqueo */}
                   <div className='grid grid-cols-3 gap-2'>
                     <button
                       onClick={() => setShowTrainingModal(true)}
-                      className='p-3 bg-black/30 hover:bg-black/50 rounded-2xl border border-white/10 text-center active:scale-95 transition-all'
+                      className='p-3 bg-[#060B19]/65 hover:bg-[#060B19]/85 rounded-2xl border border-white/10 text-center active:scale-95 transition-all'
                     >
                       <Dumbbell size={16} className='text-emerald-400 mx-auto mb-1' />
-                      <p className='text-[8px] font-black uppercase text-white'>Entrenamiento</p>
-                      <p className='text-[7px] font-bold text-emerald-400 mt-0.5'>{career.pe} PE Disp.</p>
+                      <p className='text-[8px] font-black uppercase text-white'>Entreno</p>
+                      <p className='text-[7px] font-bold text-emerald-400 mt-0.5'>{career.pe} PE</p>
                     </button>
                     <button
-                      onClick={() => setTab('tactic')}
-                      className='p-3 bg-black/30 hover:bg-black/50 rounded-2xl border border-white/10 text-center active:scale-95 transition-all'
+                      onClick={() => setTab('squad')}
+                      className='p-3 bg-[#060B19]/65 hover:bg-[#060B19]/85 rounded-2xl border border-white/10 text-center active:scale-95 transition-all'
                     >
-                      <Target size={16} className='text-amber-400 mx-auto mb-1' />
+                      <Target size={16} className='text-sky-400 mx-auto mb-1' />
                       <p className='text-[8px] font-black uppercase text-white'>Táctica</p>
-                      <p className='text-[7px] font-bold text-amber-300 mt-0.5'>{(career.tactic || base).att}-{(career.tactic || base).opp}-{(career.tactic || base).def}</p>
+                      <p className='text-[7px] font-bold text-sky-300 mt-0.5'>{(career.tactic || base).att}-{(career.tactic || base).opp}-{(career.tactic || base).def}</p>
                     </button>
                     <button
                       onClick={() => setTab('jobs')}
-                      className={`p-3 rounded-2xl border text-center active:scale-95 transition-all ${
-                        isMarketOpen
-                          ? 'bg-sky-500/20 hover:bg-sky-500/30 border-sky-500/40 text-sky-300'
-                          : 'bg-black/30 hover:bg-black/50 border-white/10 text-slate-300'
-                      }`}
+                      className='p-3 rounded-2xl border text-center active:scale-95 transition-all bg-sky-500/20 hover:bg-sky-500/30 border-sky-400/40 text-sky-300'
                     >
-                      <Briefcase size={16} className={`mx-auto mb-1 ${isMarketOpen ? 'text-sky-400' : 'text-slate-400'}`} />
-                      <p className='text-[8px] font-black uppercase text-white'>Bolsa Empleo</p>
-                      <p className={`text-[7px] font-bold mt-0.5 ${isMarketOpen ? 'text-sky-300 font-black' : 'text-slate-400'}`}>
-                        {isMarketOpen ? '¡Abierto!' : 'Cerrado'}
-                      </p>
+                      <Briefcase size={16} className='mx-auto mb-1 text-sky-300' />
+                      <p className='text-[8px] font-black uppercase text-white'>Mercado</p>
+                      <p className='text-[7px] font-black mt-0.5 text-sky-300'>Verano Abierto</p>
                     </button>
                   </div>
 
-                  {/* Botón principal de avanzar semana */}
-                  <button
-                    onClick={() => {
-                      if (onAdvanceOfficeWeek) {
-                        onAdvanceOfficeWeek(careerCurrentWeek);
-                      }
-                    }}
-                    className='w-full bg-gradient-to-r from-indigo-500 via-purple-600 to-blue-600 hover:from-indigo-400 hover:to-blue-500 text-white py-4 rounded-2xl text-[10px] font-black uppercase italic tracking-widest active:scale-95 transition-all shadow-xl flex items-center justify-center gap-2'
-                  >
-                    <FastForward size={15} /> Completar y Avanzar Semana {careerCurrentWeek}
-                  </button>
+                  {/* Botones ágiles para avanzar */}
+                  <div className='grid grid-cols-1 sm:grid-cols-2 gap-2'>
+                    <button
+                      onClick={() => {
+                        if (onAdvanceOfficeWeek) {
+                          onAdvanceOfficeWeek(careerCurrentWeek);
+                        } else if (onSimulateWorld) {
+                          onSimulateWorld();
+                        }
+                      }}
+                      className='cn-primary-cta w-full py-3.5 rounded-2xl text-[10px] font-black uppercase italic tracking-widest active:scale-95 transition-all flex items-center justify-center gap-2'
+                    >
+                      <FastForward size={15} /> Avanzar Semana {careerCurrentWeek} → {careerCurrentWeek + 1}
+                    </button>
+                    {isClDrawWeek && isClQualified && !championsFinished && (
+                      <button
+                        onClick={() => {
+                          if (onDrawChampions) onDrawChampions(true);
+                          setTab('cl');
+                        }}
+                        className='w-full bg-gradient-to-r from-blue-600 to-cyan-600 hover:from-blue-500 hover:to-cyan-500 text-white py-3.5 rounded-2xl text-[10px] font-black uppercase italic tracking-widest active:scale-95 transition-all shadow-xl flex items-center justify-center gap-2 border border-blue-400/40'
+                      >
+                        <Sparkles size={15} className='text-amber-300' /> Sorteo UCL
+                      </button>
+                    )}
+                  </div>
                 </Panel>
 
               ) : totalPendingMatchesThisWeek > 0 ? (
@@ -2069,6 +2091,37 @@ export const CareerView = ({
                         </div>
                       </div>
 
+                      {/* Táctica rápida de 1 toque directamente en la tarjeta de partido */}
+                      <div className='mt-3 bg-[#060B19]/65 rounded-2xl p-2.5 border border-sky-400/15 space-y-1.5'>
+                        <div className='flex items-center justify-between px-0.5'>
+                          <span className='text-[8px] font-black uppercase tracking-widest text-sky-300'>Táctica Rápida (1 toque)</span>
+                          <button
+                            onClick={() => setTab('squad')}
+                            className='text-[8px] font-bold text-slate-400 hover:text-white uppercase'
+                          >
+                            Plantilla & PE →
+                          </button>
+                        </div>
+                        <div className='flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5'>
+                          {options.map(o => {
+                            const active = sameDist(career.tactic || base, o);
+                            return (
+                              <button
+                                key={`qt-${o.att}-${o.opp}-${o.def}`}
+                                onClick={() => onSetTactic(o)}
+                                className={`px-2.5 py-1.5 rounded-xl border text-[10px] font-black italic tabular-nums shrink-0 transition-all active:scale-95 ${
+                                  active
+                                    ? 'bg-sky-400 text-[#060B19] border-sky-200 shadow-[0_0_12px_rgba(56,189,248,0.35)]'
+                                    : 'bg-[#0E1730]/80 hover:bg-slate-800 text-slate-200 border-white/10'
+                                }`}
+                              >
+                                {o.att}-{o.opp}-{o.def}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
                       {/* Aviso de baja temporal por lesión si aplica */}
                       {activeInjury && (
                         <div className='mt-3 bg-red-950/50 border border-red-500/40 rounded-2xl p-3.5 flex items-start gap-2.5 shadow-md'>
@@ -2083,11 +2136,11 @@ export const CareerView = ({
                       )}
 
                       {/* Previa y atajo de entrenamiento */}
-                      <div className='mt-4 bg-gradient-to-r from-amber-500/10 via-emerald-500/10 to-blue-500/10 rounded-2xl p-3.5 border border-white/10 flex items-center justify-between gap-2'>
+                      <div className='mt-4 bg-gradient-to-r from-sky-500/10 via-[#0E1730]/80 to-blue-500/10 rounded-2xl p-3.5 border border-sky-400/20 flex items-center justify-between gap-2'>
                         <div className='min-w-0'>
                           <div className='flex items-center gap-1.5 flex-wrap'>
-                            <Dumbbell size={13} className='text-amber-400 shrink-0' />
-                            <p className='text-[9px] font-black uppercase tracking-widest text-amber-400 truncate'>
+                            <Dumbbell size={13} className='text-sky-400 shrink-0' />
+                            <p className='text-[9px] font-black uppercase tracking-widest text-sky-300 truncate'>
                               Previa de Entrenamiento
                             </p>
                             {career.medicalImmunityWeeks > 0 && (
@@ -2104,7 +2157,7 @@ export const CareerView = ({
                           <button
                             onClick={() => setShowDrillModal(true)}
                             disabled={hasTrainedThisMatchday}
-                            className='px-2.5 py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-300 text-[8px] font-black uppercase italic tracking-wider disabled:opacity-30 disabled:pointer-events-none flex items-center gap-1 active:scale-95'
+                            className='px-2.5 py-2 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/35 text-sky-200 text-[8px] font-black uppercase italic tracking-wider disabled:opacity-30 disabled:pointer-events-none flex items-center gap-1 active:scale-95'
                           >
                             <Dices size={11} /> 1D6
                           </button>
@@ -2119,15 +2172,15 @@ export const CareerView = ({
 
                       {hasPendingEuropeanMatch ? (
                         <div className='mt-4 space-y-2'>
-                          <div className='w-full py-3 px-4 rounded-2xl bg-slate-900/80 border border-amber-500/30 text-amber-300/90 text-center flex items-center justify-center gap-2 text-[9px] font-black uppercase tracking-wider shadow-inner'>
-                            <Lock size={14} className='text-amber-400 shrink-0' />
+                          <div className='w-full py-3 px-4 rounded-2xl bg-[#060B19]/80 border border-sky-400/30 text-sky-200 text-center flex items-center justify-center gap-2 text-[9px] font-black uppercase tracking-wider shadow-inner'>
+                            <Lock size={14} className='text-sky-400 shrink-0' />
                             <span>Jornada de Liga en Pausa · Resuelve antes tu partido continental</span>
                           </div>
                           <button
                             onClick={isClPending ? onPlayChampionsMatch : (onPlayUelMatch || onOpenUel)}
-                            className='w-full bg-gradient-to-r from-blue-600 via-indigo-600 to-blue-700 hover:from-blue-500 hover:to-indigo-500 text-white py-3.5 rounded-2xl text-[10px] font-black uppercase italic tracking-widest shadow-xl active:scale-95 transition-all flex items-center justify-center gap-2 cursor-pointer border border-blue-400/40'
+                            className='cn-primary-cta w-full py-3.5 rounded-2xl text-[10px] font-black uppercase italic tracking-widest active:scale-95 transition-all flex items-center justify-center gap-2 cursor-pointer'
                           >
-                            <Swords size={15} className='text-amber-300' />
+                            <Swords size={15} />
                             <span>Ir al Partido de {isClPending ? 'Champions League' : 'Europa League'}</span>
                           </button>
                         </div>
@@ -2135,15 +2188,15 @@ export const CareerView = ({
                         <div className='grid grid-cols-2 gap-2 mt-4'>
                           <button
                             onClick={onPlayMatch}
-                            className='bg-gradient-to-r from-emerald-500 to-green-600 hover:from-emerald-400 hover:to-green-500 text-slate-950 py-3.5 rounded-2xl text-[10px] font-black uppercase italic tracking-widest shadow-xl active:scale-95 transition-all flex items-center justify-center gap-1.5 cursor-pointer'
+                            className='cn-primary-cta py-3.5 rounded-2xl text-[10px] font-black uppercase italic tracking-widest active:scale-95 transition-all flex items-center justify-center gap-1.5 cursor-pointer'
                           >
                             <Swords size={15} /> Jugar Partido
                           </button>
                           <button
                             onClick={onSimulateMatch}
-                            className='bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white py-3.5 rounded-2xl text-[10px] font-black uppercase italic tracking-widest shadow-xl active:scale-95 transition-all flex items-center justify-center gap-1.5 border border-blue-400/30 cursor-pointer'
+                            className='bg-slate-800/85 hover:bg-slate-700 text-slate-100 py-3.5 rounded-2xl text-[10px] font-black uppercase italic tracking-widest shadow-xl active:scale-95 transition-all flex items-center justify-center gap-1.5 border border-sky-400/25 cursor-pointer'
                           >
-                            <FastForward size={15} /> Simular Partido
+                            <FastForward size={15} className='text-sky-400' /> Simular Partido
                           </button>
                         </div>
                       )}
@@ -2393,9 +2446,34 @@ export const CareerView = ({
             </>
           )}
 
-          {/* PESTAÑA COMPLETA DE OBJETIVOS DE TEMPORADA (ESTILO FIFA / PES) */}
-          {tab === 'objectives' && (
+          {/* PESTAÑA CARRERA: SUB-NAVEGACIÓN OBJETIVOS / LEYENDA */}
+          {tab === 'career' && (
             <div className='space-y-4'>
+              <div className='grid grid-cols-2 gap-1.5 p-1 bg-slate-900/70 rounded-2xl border border-white/10'>
+                <button
+                  onClick={() => setCareerSubTab('objectives')}
+                  className={`py-2 px-3 rounded-xl text-[9.5px] font-black uppercase italic tracking-wider transition-all flex items-center justify-center gap-1.5 ${
+                    careerSubTab === 'objectives'
+                      ? 'bg-amber-500 text-slate-950 shadow'
+                      : 'text-slate-300 hover:bg-white/5'
+                  }`}
+                >
+                  <Target size={13} /> Objetivos ({coreMet}/{coreObjectives.length})
+                </button>
+                <button
+                  onClick={() => setCareerSubTab('legend')}
+                  className={`py-2 px-3 rounded-xl text-[9.5px] font-black uppercase italic tracking-wider transition-all flex items-center justify-center gap-1.5 ${
+                    careerSubTab === 'legend'
+                      ? 'bg-amber-500 text-slate-950 shadow'
+                      : 'text-slate-300 hover:bg-white/5'
+                  }`}
+                >
+                  <Award size={13} /> Perfil de Leyenda
+                </button>
+              </div>
+
+              {careerSubTab === 'objectives' && (
+                <div className='space-y-4'>
               {/* CABECERA Y PANEL DE CONFIANZA DE LA DIRECTIVA */}
               <Panel className='p-5 space-y-4 bg-gradient-to-br from-slate-900 via-slate-900/90 to-amber-950/30 border-amber-500/30'>
                 <div className='flex items-center justify-between'>
@@ -2614,9 +2692,25 @@ export const CareerView = ({
                 </div>
               </Panel>
             </div>
+              )}
+
+              {/* HISTORIAL DE LEYENDA INTEGRADO */}
+              {careerSubTab === 'legend' && (
+                <CareerLegendProfile
+                  career={career}
+                  team={team}
+                  ui={ui}
+                  isModal={false}
+                  onOpenArchiveModal={() => setShowArchiveModal(true)}
+                  onOpenDeleteCareerModal={() => setShowDeleteCareerModal(true)}
+                  pastCareersCount={pastCareers?.length || 0}
+                />
+              )}
+            </div>
           )}
 
-          {tab === 'tactic' && (
+          {tab === 'squad' && (
+            <div className='space-y-4'>
             <Panel className='p-5 space-y-4'>
               <div className='flex items-center justify-between'>
                 <div>
@@ -2654,9 +2748,7 @@ export const CareerView = ({
                 })}
               </div>
             </Panel>
-          )}
 
-          {tab === 'squad' && (
             <Panel className='p-5 space-y-4'>
               <div className='flex items-center justify-between'>
                 <div className='flex items-center gap-3'>
@@ -2751,11 +2843,61 @@ export const CareerView = ({
                 })}
               </div>
             </Panel>
+            </div>
           )}
 
-          {/* CALENDARIO DE PARTIDOS EN CUADRÍCULA POR MESES Y JORNADAS */}
-          {tab === 'calendar' && (
-            <Panel className='p-5 space-y-5'>
+          {/* PESTAÑA TORNEOS: SUB-NAVEGACIÓN TABLA / CALENDARIO / CHAMPIONS / EUROPA LEAGUE */}
+          {tab === 'competitions' && (
+            <div className='space-y-4'>
+              <div className='flex items-center gap-1.5 p-1 bg-slate-900/70 rounded-2xl border border-white/10 overflow-x-auto no-scrollbar'>
+                <button
+                  onClick={() => setCompSubTab('table')}
+                  className={`flex-1 py-2 px-3 rounded-xl text-[9px] font-black uppercase italic tracking-wider transition-all flex items-center justify-center gap-1.5 shrink-0 ${
+                    compSubTab === 'table'
+                      ? 'bg-emerald-500 text-slate-950 shadow'
+                      : 'text-slate-300 hover:bg-white/5'
+                  }`}
+                >
+                  <BarChart3 size={12} /> Tabla ({position || '—'}º)
+                </button>
+                <button
+                  onClick={() => setCompSubTab('calendar')}
+                  className={`flex-1 py-2 px-3 rounded-xl text-[9px] font-black uppercase italic tracking-wider transition-all flex items-center justify-center gap-1.5 shrink-0 ${
+                    compSubTab === 'calendar'
+                      ? 'bg-emerald-500 text-slate-950 shadow'
+                      : 'text-slate-300 hover:bg-white/5'
+                  }`}
+                >
+                  <Calendar size={12} /> Calendario
+                </button>
+                {isClQualified && (
+                  <button
+                    onClick={() => setCompSubTab('cl')}
+                    className={`flex-1 py-2 px-3 rounded-xl text-[9px] font-black uppercase italic tracking-wider transition-all flex items-center justify-center gap-1.5 shrink-0 ${
+                      compSubTab === 'cl'
+                        ? 'bg-blue-500 text-white shadow'
+                        : 'text-blue-300 hover:bg-blue-500/10'
+                    }`}
+                  >
+                    <Trophy size={12} /> UCL {clPhaseText ? `· ${clPhaseText}` : ''}
+                  </button>
+                )}
+                {isUelQualified && (
+                  <button
+                    onClick={() => setCompSubTab('uel')}
+                    className={`flex-1 py-2 px-3 rounded-xl text-[9px] font-black uppercase italic tracking-wider transition-all flex items-center justify-center gap-1.5 shrink-0 ${
+                      compSubTab === 'uel'
+                        ? 'bg-amber-500 text-slate-950 shadow'
+                        : 'text-amber-300 hover:bg-amber-500/10'
+                    }`}
+                  >
+                    <Flame size={12} /> UEL {uelPhaseText ? `· ${uelPhaseText}` : ''}
+                  </button>
+                )}
+              </div>
+
+              {compSubTab === 'calendar' && (
+                <Panel className='p-5 space-y-5'>
               <div className='flex items-center justify-between'>
                 <div>
                   <p className='text-[9px] font-black uppercase tracking-widest text-amber-400'>
@@ -3035,69 +3177,143 @@ export const CareerView = ({
                 })}
               </div>
             </Panel>
-          )}
+              )}
 
-          {tab === 'cl' && (
-            <CareerChampionsHub
-              career={career}
-              team={team}
-              clComp={clComp}
-              clInfo={clInfo}
-              onDrawChampions={onDrawChampions}
-              onPerformKnockoutDraw={onPerformKnockoutDraw}
-              onOpenNewSeason={onNewSeason}
-              onBackToCareer={() => setTab('main')}
-              onOpenDrill={() => setShowDrillModal(true)}
-              onOpenTraining={() => setShowTrainingModal(true)}
-              onSetTactic={onSetTactic}
-              isChampionsDate={isChampionsDate}
-              isDrawWeek={isClDrawWeek}
-              currentWeek={careerCurrentWeek}
-              nextClWeek={nextClWeek}
-              ui={ui}
-            />
-          )}
+              {compSubTab === 'cl' && isClQualified && (
+                <CareerChampionsHub
+                  career={career}
+                  team={team}
+                  clComp={clComp}
+                  clInfo={clInfo}
+                  onDrawChampions={onDrawChampions}
+                  onPerformKnockoutDraw={onPerformKnockoutDraw}
+                  onOpenNewSeason={onNewSeason}
+                  onBackToCareer={() => setTab('main')}
+                  onOpenDrill={() => setShowDrillModal(true)}
+                  onOpenTraining={() => setShowTrainingModal(true)}
+                  onSetTactic={onSetTactic}
+                  isChampionsDate={isChampionsDate}
+                  isDrawWeek={isClDrawWeek}
+                  currentWeek={careerCurrentWeek}
+                  nextClWeek={nextClWeek}
+                  ui={ui}
+                />
+              )}
 
-          {tab === 'uel' && (
-            <CareerUELHub
-              career={career}
-              team={team}
-              uelComp={uelComp}
-              uelInfo={uelInfo}
-              clComp={clComp}
-              onOpenNewSeason={onNewSeason}
-              onBackToCareer={() => setTab('main')}
-              onOpenDrill={() => setShowDrillModal(true)}
-              onOpenTraining={() => setShowTrainingModal(true)}
-              onSetTactic={onSetTactic}
-              isEuropaDate={isEuropaDate}
-              currentWeek={careerCurrentWeek}
-              nextUelWeek={nextUelWeek}
-              ui={ui}
-            />
-          )}
+              {compSubTab === 'uel' && isUelQualified && (
+                <CareerUELHub
+                  career={career}
+                  team={team}
+                  uelComp={uelComp}
+                  uelInfo={uelInfo}
+                  clComp={clComp}
+                  onOpenNewSeason={onNewSeason}
+                  onBackToCareer={() => setTab('main')}
+                  onOpenDrill={() => setShowDrillModal(true)}
+                  onOpenTraining={() => setShowTrainingModal(true)}
+                  onSetTactic={onSetTactic}
+                  isEuropaDate={isEuropaDate}
+                  currentWeek={careerCurrentWeek}
+                  nextUelWeek={nextUelWeek}
+                  ui={ui}
+                />
+              )}
 
-          {tab === 'table' && (
-            <Panel className='p-4'>
-              <p className='text-[9px] font-black uppercase tracking-widest text-blue-400 px-2 pb-3'>{comp?.name} · {career.div === 2 ? '2ª' : '1ª'} División</p>
-              <div className='space-y-1'>
-                {(standings || []).map((t, i) => (
-                  <div key={t.id} className={`flex items-center gap-2 px-2 py-2 rounded-xl ${t.id === career.teamId ? 'bg-amber-500/20 border border-amber-400/40' : i % 2 ? 'bg-black/20' : ''}`}>
-                    <span className='w-5 text-[9px] font-black text-slate-400 tabular-nums'>{i + 1}</span>
-                    <Shield color1={t.color1} color2={t.color2} initial={t.name} size='sm' isFlag={t.isFlag} />
-                    <span className='flex-grow text-[10px] font-black uppercase italic text-white truncate'>{t.name}</span>
-                    <span className='text-[9px] font-bold text-slate-300 tabular-nums w-6 text-center'>{t.p}</span>
-                    <span className='text-[9px] font-bold text-slate-300 tabular-nums w-8 text-center'>{t.gf - t.ga}</span>
-                    <span className='text-[10px] font-black text-white tabular-nums w-7 text-right'>{t.pts}</span>
+              {compSubTab === 'table' && (
+                <Panel className='p-4'>
+                  <p className='text-[9px] font-black uppercase tracking-widest text-blue-400 px-2 pb-3'>{comp?.name} · {career.div === 2 ? '2ª' : '1ª'} División</p>
+                  <div className='space-y-1'>
+                    {(standings || []).map((t, i) => (
+                      <div key={t.id} className={`flex items-center gap-2 px-2 py-2 rounded-xl ${t.id === career.teamId ? 'bg-amber-500/20 border border-amber-400/40' : i % 2 ? 'bg-black/20' : ''}`}>
+                        <span className='w-5 text-[9px] font-black text-slate-400 tabular-nums'>{i + 1}</span>
+                        <Shield color1={t.color1} color2={t.color2} initial={t.name} size='sm' isFlag={t.isFlag} />
+                        <span className='flex-grow text-[10px] font-black uppercase italic text-white truncate'>{t.name}</span>
+                        <span className='text-[9px] font-bold text-slate-300 tabular-nums w-6 text-center'>{t.p}</span>
+                        <span className='text-[9px] font-bold text-slate-300 tabular-nums w-8 text-center'>{t.gf - t.ga}</span>
+                        <span className='text-[10px] font-black text-white tabular-nums w-7 text-right'>{t.pts}</span>
+                      </div>
+                    ))}
                   </div>
-                ))}
-              </div>
-            </Panel>
+                </Panel>
+              )}
+            </div>
           )}
 
-          {/* PESTAÑA DEDICADA DE EMPLEO / MERCADO DE BANQUILLOS */}
-          {tab === 'jobs' && (
+          {/* PESTAÑA MERCADO (2 VENTANAS AL AÑO: VERANO SEM. 1-2 · INVIERNO SEM. 21-24) */}
+          {tab === 'market' && (
             <div className='space-y-4'>
+              {/* BANNER DE VENTANAS ANUALES DE TRASPASOS */}
+              <Panel className={`p-4 border ${
+                marketWindow.isOpen
+                  ? 'border-emerald-500/40 bg-gradient-to-r from-emerald-950/40 via-slate-900/90 to-sky-950/40'
+                  : 'border-white/10 bg-slate-900/80'
+              } space-y-2.5`}>
+                <div className='flex items-center justify-between gap-2 flex-wrap'>
+                  <div className='flex items-center gap-2'>
+                    <span className={`px-2 py-0.5 rounded-full text-[8px] font-black uppercase border ${
+                      marketWindow.isOpen
+                        ? 'bg-emerald-500/20 text-emerald-300 border-emerald-400/40'
+                        : 'bg-slate-800 text-slate-300 border-white/10'
+                    }`}>
+                      {marketWindow.isOpen ? `🟢 ${marketWindow.label} Abierto` : '🔒 Mercado Cerrado'}
+                    </span>
+                    <span className='text-[9px] font-bold text-slate-300'>
+                      Semana {careerCurrentWeek}/42
+                    </span>
+                  </div>
+                  <span className='text-[8.5px] font-black uppercase text-amber-300'>
+                    {marketWindow.isOpen
+                      ? `Quedan ${marketWindow.weeksRemaining} sem.`
+                      : `Próximo: ${marketWindow.nextWindowLabel}`}
+                  </span>
+                </div>
+
+                <div className='grid grid-cols-2 gap-1.5 text-[8px] font-bold uppercase'>
+                  <div className={`px-2.5 py-1.5 rounded-xl border flex items-center justify-between gap-1.5 ${
+                    marketWindow.windowId === 'SUMMER'
+                      ? 'bg-emerald-500/20 border-emerald-400/40 text-emerald-200'
+                      : 'bg-black/30 border-white/5 text-slate-400'
+                  }`}>
+                    <span className='truncate'>1ª Ventana · Verano</span>
+                    <span className='font-black shrink-0'>Sem. {TRANSFER_WINDOWS.SUMMER.startWeek}-{TRANSFER_WINDOWS.SUMMER.endWeek}</span>
+                  </div>
+                  <div className={`px-2.5 py-1.5 rounded-xl border flex items-center justify-between gap-1.5 ${
+                    marketWindow.windowId === 'WINTER'
+                      ? 'bg-sky-500/20 border-sky-400/40 text-sky-200'
+                      : 'bg-black/30 border-white/5 text-slate-400'
+                  }`}>
+                    <span className='truncate'>2ª Ventana · Invierno</span>
+                    <span className='font-black shrink-0'>Sem. {TRANSFER_WINDOWS.WINTER.startWeek}-{TRANSFER_WINDOWS.WINTER.endWeek}</span>
+                  </div>
+                </div>
+              </Panel>
+
+              {/* Sub-pestañas Mercado: Bolsa de Empleo / Buzón */}
+              <div className='grid grid-cols-2 gap-1.5 p-1 bg-slate-900/70 rounded-2xl border border-white/10'>
+                <button
+                  onClick={() => setMarketSubTab('jobs')}
+                  className={`py-2 px-3 rounded-xl text-[9.5px] font-black uppercase italic tracking-wider transition-all flex items-center justify-center gap-1.5 ${
+                    marketSubTab === 'jobs'
+                      ? 'bg-sky-500 text-slate-950 shadow'
+                      : 'text-slate-300 hover:bg-white/5'
+                  }`}
+                >
+                  <Briefcase size={13} /> Bolsa de Empleo ({marketVacancies?.length || 0})
+                </button>
+                <button
+                  onClick={() => setMarketSubTab('inbox')}
+                  className={`py-2 px-3 rounded-xl text-[9.5px] font-black uppercase italic tracking-wider transition-all flex items-center justify-center gap-1.5 ${
+                    marketSubTab === 'inbox'
+                      ? 'bg-amber-500 text-slate-950 shadow'
+                      : 'text-slate-300 hover:bg-white/5'
+                  }`}
+                >
+                  <Sparkles size={13} /> Buzón ({(career.offers || []).length})
+                </button>
+              </div>
+
+              {marketSubTab === 'jobs' && (
+                <div className='space-y-4'>
               {/* TICKER DE RUMORES DE MERCADO */}
               <RumorsTicker rumors={dynamicRumors} />
 
@@ -3332,12 +3548,12 @@ export const CareerView = ({
                   );
                 })()}
               </Panel>
-            </div>
-          )}
+                </div>
+              )}
 
-          {/* BUZÓN Y PROPUESTAS DE CONTRATO */}
-          {tab === 'market' && (
-            <>
+              {/* BUZÓN Y PROPUESTAS DE CONTRATO */}
+              {marketSubTab === 'inbox' && (
+                <>
               {/* BUZÓN DE PROPUESTAS FORMALES */}
               <Panel className='p-5 space-y-4'>
                 <div className='flex items-center justify-between gap-2 flex-wrap'>
@@ -3606,20 +3822,9 @@ export const CareerView = ({
                   <p className='text-[10px] font-bold text-slate-300 mt-2'>Tu primera etapa aún está en marcha.</p>
                 )}
               </Panel>
-            </>
-          )}
-
-          {/* HISTORIAL DE LEYENDA INTEGRADO */}
-          {tab === 'legend' && (
-            <CareerLegendProfile
-              career={career}
-              team={team}
-              ui={ui}
-              isModal={false}
-              onOpenArchiveModal={() => setShowArchiveModal(true)}
-              onOpenDeleteCareerModal={() => setShowDeleteCareerModal(true)}
-              pastCareersCount={pastCareers?.length || 0}
-            />
+                </>
+              )}
+            </div>
           )}
         </motion.div>
       </AnimatePresence>
