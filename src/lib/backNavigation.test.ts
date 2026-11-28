@@ -143,10 +143,11 @@ test('LIFO back handler stack invokes most recent handler and cleans up properly
   assert.equal(invokeTopBackHandler(), false);
 });
 
-test('getCapacitorAppPlugin returns plugin only when addListener is a function', () => {
+test('getCapacitorAppPlugin returns plugin only on native platform when addListener is a function', () => {
   assert.equal(getCapacitorAppPlugin(undefined), null);
   assert.equal(getCapacitorAppPlugin({}), null);
-  assert.equal(getCapacitorAppPlugin({ Capacitor: { Plugins: { App: {} } } }), null);
+  assert.equal(getCapacitorAppPlugin({ Capacitor: { isNativePlatform: () => false, Plugins: { App: { addListener: () => {} } } } }), null);
+  assert.equal(getCapacitorAppPlugin({ Capacitor: { isNativePlatform: () => true, Plugins: { App: {} } } }), null);
   const fakeApp = { addListener: () => {} };
-  assert.equal(getCapacitorAppPlugin({ Capacitor: { Plugins: { App: fakeApp } } }), fakeApp);
+  assert.equal(getCapacitorAppPlugin({ Capacitor: { isNativePlatform: () => true, Plugins: { App: fakeApp } } }), fakeApp);
 });

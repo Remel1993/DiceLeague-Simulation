@@ -10,6 +10,8 @@ import {
   Megaphone, ArrowUpCircle, ArrowDownCircle, Wand2
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
+import { Capacitor } from '@capacitor/core';
+import { App as CapacitorApp } from '@capacitor/app';
 
 import { playClick } from '@/lib/audio';
 import { 
@@ -6852,6 +6854,16 @@ function DiceFootballApp() {
     setShowExitConfirmModal(false);
     setExitReadyNotice(false);
 
+    if (Capacitor.isNativePlatform()) {
+      CapacitorApp.exitApp().catch(() => {
+        const capApp = getCapacitorAppPlugin();
+        if (capApp && typeof capApp.exitApp === 'function') {
+          capApp.exitApp();
+        }
+      });
+      return;
+    }
+
     const capApp = getCapacitorAppPlugin();
     if (capApp && typeof capApp.exitApp === 'function') {
       capApp.exitApp();
@@ -6925,7 +6937,7 @@ function DiceFootballApp() {
     if (typeof window === 'undefined' || !window.history) return;
     if (exitingAppRef.current) return;
 
-    const isNativeCapacitor = Boolean((window as any)?.Capacitor?.isNativePlatform?.() && getCapacitorAppPlugin());
+    const isNativeCapacitor = Capacitor.isNativePlatform() || Boolean((window as any)?.Capacitor?.isNativePlatform?.() && getCapacitorAppPlugin());
     if (isNativeCapacitor) return;
 
     const hasUserActivation = fromUserGesture || Boolean((navigator as any)?.userActivation?.isActive);
@@ -7027,6 +7039,21 @@ function DiceFootballApp() {
 
     const tryBindCapacitor = () => {
       if (disposed || bound) return true;
+      if (Capacitor.isNativePlatform()) {
+        bound = true;
+        CapacitorApp.addListener('backButton', triggerNativeBack)
+          .then((handle) => {
+            if (disposed) {
+              handle.remove();
+            } else {
+              listenerHandle = handle;
+            }
+          })
+          .catch(() => {
+            bound = false;
+          });
+        return true;
+      }
       const capApp = getCapacitorAppPlugin();
       if (!capApp) return false;
       bound = true;

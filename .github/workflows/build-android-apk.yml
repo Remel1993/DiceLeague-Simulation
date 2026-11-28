@@ -48,7 +48,7 @@ jobs:
           npm run build
 
       - name: Install Capacitor CLI & Android Platform
-        run: npm install --no-save @capacitor/core @capacitor/cli @capacitor/android @capacitor/assets @capacitor/app
+        run: npm install --no-save --legacy-peer-deps @capacitor/cli@^8 @capacitor/android@^8 @capacitor/assets
 
       - name: Prepare App Icons for Android
         run: |
@@ -64,8 +64,21 @@ jobs:
           if [ ! -d "android" ]; then
             npx cap add android
           fi
+          node -e '
+            const fs = require("fs");
+            const manifestPath = "android/app/src/main/AndroidManifest.xml";
+            if (fs.existsSync(manifestPath)) {
+              let xml = fs.readFileSync(manifestPath, "utf8");
+              if (!xml.includes("android:enableOnBackInvokedCallback")) {
+                xml = xml.replace("<application", "<application\n        android:enableOnBackInvokedCallback=\"false\"");
+                fs.writeFileSync(manifestPath, xml, "utf8");
+              }
+            }
+          '
           npx capacitor-assets generate --android || true
           npx cap sync android
+          cat android/app/src/main/assets/capacitor.plugins.json
+          grep -q "AppPlugin" android/app/src/main/assets/capacitor.plugins.json
 
       - name: Build Debug APK
         run: |

@@ -87,6 +87,10 @@ export function computeTargetGuardCount(desiredDepth: number): number {
 }
 
 export function getCapacitorAppPlugin(win: any = typeof window !== 'undefined' ? window : undefined): any | null {
+  const isNative = typeof win?.Capacitor?.isNativePlatform === 'function'
+    ? Boolean(win.Capacitor.isNativePlatform())
+    : false;
+  if (!isNative) return null;
   const app = win?.Capacitor?.Plugins?.App;
   if (app && typeof app.addListener === 'function') return app;
   return null;
