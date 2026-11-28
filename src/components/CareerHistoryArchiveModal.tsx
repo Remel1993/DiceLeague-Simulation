@@ -3,6 +3,7 @@ import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Trophy, Award, TrendingUp, Calendar, Trash2, X, Star, ChevronDown, ChevronUp, CheckCircle, Shield as ShieldIcon, Briefcase, Sparkles, Filter } from 'lucide-react';
 import { repBand } from '../lib/career';
+import { useBackHandler } from '@/lib/backNavigation';
 
 export interface ArchivedCareer {
   id: string;
@@ -55,6 +56,8 @@ export const CareerHistoryArchiveModal: React.FC<CareerHistoryArchiveModalProps>
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [filterQuery, setFilterQuery] = useState('');
+
+  useBackHandler(isOpen && confirmDeleteId !== null, () => setConfirmDeleteId(null));
 
   useEffect(() => {
     if (!isOpen) return;

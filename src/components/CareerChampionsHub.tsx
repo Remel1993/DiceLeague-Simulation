@@ -4,6 +4,7 @@ import { Trophy, Dices, Shield as ShieldIcon, ChevronRight, Calendar, Award, Che
 import { motion, AnimatePresence } from 'motion/react';
 import { clPhaseLabel, getChampionsObjectiveTarget, CL_PHASE_ORDER, tacticalOptions, sameDist, generateLeagueSchedule, getChampionsMatchKey } from '../lib/career';
 import { sanitizeChampionsBracket } from '../lib/championsSanitizer';
+import { useBackHandler } from '@/lib/backNavigation';
 
 interface CareerChampionsHubProps {
   career: any;
@@ -46,6 +47,9 @@ export const CareerChampionsHub: React.FC<CareerChampionsHubProps> = ({
   const [subTab, setSubTab] = useState<'match' | 'tactic' | 'groups' | 'bracket' | 'schedule' | 'objective'>('match');
   const [selectedGroupIdx, setSelectedGroupIdx] = useState<number | null>(null);
   const [bracketRoundFilter, setBracketRoundFilter] = useState<'ALL' | string>('ALL');
+
+  useBackHandler(subTab !== 'match', () => setSubTab('match'));
+  useBackHandler(selectedGroupIdx !== null, () => setSelectedGroupIdx(null));
 
   // Identificar el equipo del modo carrera dentro de la Champions (C1)
   // Siempre se vincula al equipo que actualmente entrena el mánager para evitar desincronizaciones al cambiar de club

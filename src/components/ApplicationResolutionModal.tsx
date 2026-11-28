@@ -6,6 +6,7 @@ import {
   Clock, Check, X, ChevronRight, Briefcase, Mail, Shield as ShieldIcon, Target
 } from 'lucide-react';
 import { CONTRACT_SEASONS, signingRepBonus } from '../lib/career';
+import { useBackHandler } from '@/lib/backNavigation';
 
 interface ApplicationResolutionModalProps {
   isOpen: boolean;
@@ -44,6 +45,9 @@ export const ApplicationResolutionModal: React.FC<ApplicationResolutionModalProp
 }) => {
   const [confirmReject, setConfirmReject] = useState(false);
   const [confirmAccept, setConfirmAccept] = useState(false);
+
+  useBackHandler(isOpen && confirmAccept, () => setConfirmAccept(false));
+  useBackHandler(isOpen && confirmReject, () => setConfirmReject(false));
 
   useEffect(() => {
     if (!isOpen) return;

@@ -9,6 +9,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { Shield } from '@/components/ui/GameUI';
 import { CompetitionLogo } from '@/components/CompetitionLogo';
 import { PWAInstallButton } from '@/components/PWAControls';
+import { useBackHandler } from '@/lib/backNavigation';
 import { 
   isChampionsMatchWeek, isEuropaLeagueMatchWeek, 
   getSemanaCalendario, getTotalCalendarWeeks,
@@ -46,6 +47,7 @@ export const HubView = ({
   careerPlaysUel = false
 }: any) => {
   const [showLeagues, setShowLeagues] = useState(false);
+  useBackHandler(showLeagues, () => setShowLeagues(false));
   const globalMatchday = seasonState?.globalMatchday || 1;
   const rawCurrentWeek = seasonState?.currentWeek || 1;
   const dismissToastRef = useRef(onDismissMilestoneToast);

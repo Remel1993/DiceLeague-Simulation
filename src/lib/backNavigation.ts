@@ -13,10 +13,12 @@ export interface AppBackSnapshot {
   hasSimulationInjuryAlert: boolean;
   hasCareerReview: boolean;
   hasSelectedArchiveEntry: boolean;
+  showExitConfirmModal?: boolean;
   activeStackCount: number;
 }
 
 export type AppBackAction =
+  | 'closeExitConfirm'
   | 'stack'
   | 'closeChampionsHistory'
   | 'closeNewsModal'
@@ -36,6 +38,7 @@ export type AppBackAction =
   | 'root';
 
 export function resolveAppBackAction(state: AppBackSnapshot): AppBackAction {
+  if (state.showExitConfirmModal) return 'closeExitConfirm';
   if (state.activeStackCount > 0) return 'stack';
   if (state.showChampionsHistory) return 'closeChampionsHistory';
   if (state.showNewsModal) return 'closeNewsModal';
@@ -73,9 +76,20 @@ export function computeDesiredHistoryDepth(state: AppBackSnapshot): number {
   if (state.hasSimulationInjuryAlert) depth += 1;
   if (state.hasCareerReview) depth += 1;
   if (state.isChampionModalOpen) depth += 1;
+  if (state.showExitConfirmModal) depth += 1;
 
   depth += Math.max(0, state.activeStackCount || 0);
   return depth;
+}
+
+export function computeTargetGuardCount(desiredDepth: number): number {
+  return Math.max(1, desiredDepth + 1);
+}
+
+export function getCapacitorAppPlugin(win: any = typeof window !== 'undefined' ? window : undefined): any | null {
+  const app = win?.Capacitor?.Plugins?.App;
+  if (app && typeof app.addListener === 'function') return app;
+  return null;
 }
 
 type BackEntry = {

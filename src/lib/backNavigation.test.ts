@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {
   resolveAppBackAction,
   computeDesiredHistoryDepth,
+  computeTargetGuardCount,
+  getCapacitorAppPlugin,
   registerBackHandler,
   invokeTopBackHandler,
   getBackStackCount,
@@ -23,12 +25,24 @@ const baseHub: AppBackSnapshot = {
   hasSimulationInjuryAlert: false,
   hasCareerReview: false,
   hasSelectedArchiveEntry: false,
+  showExitConfirmModal: false,
   activeStackCount: 0
 };
 
 test('returns root when on hub with no modals or child handlers', () => {
   assert.equal(resolveAppBackAction(baseHub), 'root');
   assert.equal(computeDesiredHistoryDepth(baseHub), 0);
+  assert.equal(computeTargetGuardCount(0), 1);
+});
+
+test('closes exit confirmation modal before anything else when open', () => {
+  const withExitModal: AppBackSnapshot = {
+    ...baseHub,
+    showExitConfirmModal: true,
+    activeStackCount: 1
+  };
+  assert.equal(resolveAppBackAction(withExitModal), 'closeExitConfirm');
+  assert.equal(computeDesiredHistoryDepth(withExitModal), 2);
 });
 
 test('prioritizes child modal stack over app modals and views', () => {
@@ -41,6 +55,7 @@ test('prioritizes child modal stack over app modals and views', () => {
   };
   assert.equal(resolveAppBackAction(state), 'stack');
   assert.equal(computeDesiredHistoryDepth(state), 5);
+  assert.equal(computeTargetGuardCount(5), 6);
 });
 
 test('steps back from competition subviews -> competition main -> hub', () => {
@@ -126,4 +141,12 @@ test('LIFO back handler stack invokes most recent handler and cleans up properly
   unreg1();
   assert.equal(getBackStackCount(), 0);
   assert.equal(invokeTopBackHandler(), false);
+});
+
+test('getCapacitorAppPlugin returns plugin only when addListener is a function', () => {
+  assert.equal(getCapacitorAppPlugin(undefined), null);
+  assert.equal(getCapacitorAppPlugin({}), null);
+  assert.equal(getCapacitorAppPlugin({ Capacitor: { Plugins: { App: {} } } }), null);
+  const fakeApp = { addListener: () => {} };
+  assert.equal(getCapacitorAppPlugin({ Capacitor: { Plugins: { App: fakeApp } } }), fakeApp);
 });

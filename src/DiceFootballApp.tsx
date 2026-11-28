@@ -79,6 +79,8 @@ import { CompetitionLogo } from '@/components/CompetitionLogo';
 import {
   resolveAppBackAction,
   computeDesiredHistoryDepth,
+  computeTargetGuardCount,
+  getCapacitorAppPlugin,
   getBackStackCount,
   subscribeBackStack,
   invokeTopBackHandler,
@@ -6726,7 +6728,8 @@ function DiceFootballApp() {
   );
 
   const [backStackCount, setBackStackCount] = useState(() => getBackStackCount());
-  const [exitToastVisible, setExitToastVisible] = useState(false);
+  const [showExitConfirmModal, setShowExitConfirmModal] = useState(false);
+  const [exitReadyNotice, setExitReadyNotice] = useState(false);
 
   useEffect(() => {
     return subscribeBackStack(setBackStackCount);
@@ -6769,20 +6772,26 @@ function DiceFootballApp() {
     hasSimulationInjuryAlert: !!simulationInjuryAlert && view === 'career',
     hasCareerReview: !!careerReview,
     hasSelectedArchiveEntry: !!selectedArchiveEntry,
+    showExitConfirmModal,
     activeStackCount: backStackCount
   };
 
   const desiredHistoryDepth = computeDesiredHistoryDepth(backSnapshot);
+  const targetGuardCount = computeTargetGuardCount(desiredHistoryDepth);
 
-  const pushedDepthRef = useRef(0);
-  const ignorePopCountRef = useRef(0);
-  const ignorePopTimerRef = useRef<number | null>(null);
-  const lastRootBackAtRef = useRef(0);
-  const exitToastTimerRef = useRef<number | null>(null);
+  const pushedGuardCountRef = useRef(0);
+  const lastGuardActivatedRef = useRef(false);
+  const exitingAppRef = useRef(false);
+  const exitingSinceRef = useRef(0);
+  const exitNoticeTimerRef = useRef<number | null>(null);
+  const exitFallbackTimerRef = useRef<number | null>(null);
 
   const performBackStep = () => {
     const action = resolveAppBackAction(navBackStateRef.current.snapshot);
     switch (action) {
+      case 'closeExitConfirm':
+        setShowExitConfirmModal(false);
+        return true;
       case 'stack':
         return invokeTopBackHandler();
       case 'closeChampionsHistory':
@@ -6837,115 +6846,227 @@ function DiceFootballApp() {
     }
   };
 
+  const confirmExitApp = () => {
+    exitingAppRef.current = true;
+    exitingSinceRef.current = Date.now();
+    setShowExitConfirmModal(false);
+    setExitReadyNotice(false);
+
+    const capApp = getCapacitorAppPlugin();
+    if (capApp && typeof capApp.exitApp === 'function') {
+      capApp.exitApp();
+      return;
+    }
+
+    const guardsToPop = pushedGuardCountRef.current;
+    pushedGuardCountRef.current = 0;
+    lastGuardActivatedRef.current = false;
+
+    const isStandaloneOrPopup =
+      Boolean(window.opener) ||
+      Boolean(window.matchMedia?.('(display-mode: standalone)')?.matches) ||
+      Boolean((window.navigator as any)?.standalone);
+
+    if (isStandaloneOrPopup) {
+      try {
+        window.close();
+      } catch {}
+    }
+
+    if (exitFallbackTimerRef.current) {
+      window.clearTimeout(exitFallbackTimerRef.current);
+      exitFallbackTimerRef.current = null;
+    }
+
+    if (guardsToPop > 0) {
+      try {
+        window.history.go(-(guardsToPop + 1));
+      } catch {}
+      exitFallbackTimerRef.current = window.setTimeout(() => {
+        try {
+          window.history.go(-guardsToPop);
+        } catch {}
+        setExitReadyNotice(true);
+        if (exitNoticeTimerRef.current) window.clearTimeout(exitNoticeTimerRef.current);
+        exitNoticeTimerRef.current = window.setTimeout(() => {
+          setExitReadyNotice(false);
+        }, 3500);
+      }, 120);
+    } else {
+      try {
+        window.history.back();
+      } catch {}
+      exitFallbackTimerRef.current = window.setTimeout(() => {
+        setExitReadyNotice(true);
+        if (exitNoticeTimerRef.current) window.clearTimeout(exitNoticeTimerRef.current);
+        exitNoticeTimerRef.current = window.setTimeout(() => {
+          setExitReadyNotice(false);
+        }, 3500);
+      }, 120);
+    }
+  };
+
   const navBackStateRef = useRef({
     snapshot: backSnapshot,
     desiredDepth: desiredHistoryDepth,
+    targetGuardCount,
     performBackStep,
     closeChampionModal
   });
   navBackStateRef.current = {
     snapshot: backSnapshot,
     desiredDepth: desiredHistoryDepth,
+    targetGuardCount,
     performBackStep,
     closeChampionModal
   };
 
-  const syncHistoryToDesiredDepth = (targetDepth: number) => {
-    const currentPushed = pushedDepthRef.current;
-    if (targetDepth > currentPushed) {
-      const diff = targetDepth - currentPushed;
-      for (let i = 1; i <= diff; i++) {
-        window.history.pushState({ diceNavDepth: currentPushed + i }, '', window.location.href);
+  const ensureHistoryGuards = (targetCount: number, fromUserGesture: boolean) => {
+    if (typeof window === 'undefined' || !window.history) return;
+    if (exitingAppRef.current) return;
+
+    const isNativeCapacitor = Boolean((window as any)?.Capacitor?.isNativePlatform?.() && getCapacitorAppPlugin());
+    if (isNativeCapacitor) return;
+
+    const hasUserActivation = fromUserGesture || Boolean((navigator as any)?.userActivation?.isActive);
+
+    if (!window.history.state?.diceNavBase && !window.history.state?.diceNavGuard) {
+      try {
+        window.history.replaceState({ ...(window.history.state || {}), diceNavBase: true }, '', window.location.href);
+      } catch {}
+    }
+
+    const needed = targetCount - pushedGuardCountRef.current;
+    if (needed > 0) {
+      for (let i = 0; i < needed; i++) {
+        try {
+          window.history.pushState(
+            { diceNavGuard: true, guardIndex: pushedGuardCountRef.current + 1, activated: hasUserActivation },
+            '',
+            window.location.href
+          );
+          pushedGuardCountRef.current += 1;
+          lastGuardActivatedRef.current = hasUserActivation;
+        } catch {}
       }
-      pushedDepthRef.current = targetDepth;
-    } else if (targetDepth < currentPushed) {
-      const delta = targetDepth - currentPushed;
-      pushedDepthRef.current = targetDepth;
-      ignorePopCountRef.current += 1;
-      if (ignorePopTimerRef.current) window.clearTimeout(ignorePopTimerRef.current);
-      ignorePopTimerRef.current = window.setTimeout(() => {
-        ignorePopCountRef.current = 0;
-        ignorePopTimerRef.current = null;
-      }, 300);
-      window.history.go(delta);
+    } else if (fromUserGesture && (!window.history.state?.diceNavGuard || !lastGuardActivatedRef.current)) {
+      try {
+        window.history.pushState(
+          { diceNavGuard: true, guardIndex: pushedGuardCountRef.current + 1, activated: true },
+          '',
+          window.location.href
+        );
+        pushedGuardCountRef.current += 1;
+        lastGuardActivatedRef.current = true;
+      } catch {}
     }
   };
 
   useEffect(() => {
-    syncHistoryToDesiredDepth(desiredHistoryDepth);
-  }, [desiredHistoryDepth]);
+    ensureHistoryGuards(targetGuardCount, false);
+  }, [targetGuardCount]);
 
   useEffect(() => {
-    const handlePointerDown = () => {
-      const target = navBackStateRef.current.desiredDepth;
-      if (target > pushedDepthRef.current) {
-        syncHistoryToDesiredDepth(target);
+    const handleUserGesture = (e: Event) => {
+      const targetEl = e.target as HTMLElement | null;
+      if (targetEl?.closest?.('[data-exit-confirm="true"]')) return;
+
+      if (exitingAppRef.current) {
+        if (Date.now() - exitingSinceRef.current > 700) {
+          exitingAppRef.current = false;
+          setExitReadyNotice(false);
+        } else {
+          return;
+        }
       }
+      ensureHistoryGuards(navBackStateRef.current.targetGuardCount, true);
     };
 
     const handlePopState = () => {
-      if (ignorePopCountRef.current > 0) {
-        ignorePopCountRef.current -= 1;
-        if (ignorePopCountRef.current === 0 && ignorePopTimerRef.current) {
-          window.clearTimeout(ignorePopTimerRef.current);
-          ignorePopTimerRef.current = null;
+      if (exitingAppRef.current) return;
+      pushedGuardCountRef.current = Math.max(0, pushedGuardCountRef.current - 1);
+      lastGuardActivatedRef.current = Boolean(window.history.state?.diceNavGuard && window.history.state?.activated);
+
+      const handled = navBackStateRef.current.performBackStep();
+      if (!handled) {
+        setShowExitConfirmModal(true);
+        ensureHistoryGuards(2, false);
+      } else {
+        const nextMinGuard = Math.max(1, navBackStateRef.current.desiredDepth);
+        if (pushedGuardCountRef.current < nextMinGuard) {
+          ensureHistoryGuards(nextMinGuard, false);
         }
-        return;
       }
-      pushedDepthRef.current = Math.max(0, pushedDepthRef.current - 1);
-      navBackStateRef.current.performBackStep();
     };
 
-    window.addEventListener('pointerdown', handlePointerDown, true);
+    window.addEventListener('pointerdown', handleUserGesture, true);
+    window.addEventListener('keydown', handleUserGesture, true);
     window.addEventListener('popstate', handlePopState);
     return () => {
-      window.removeEventListener('pointerdown', handlePointerDown, true);
+      window.removeEventListener('pointerdown', handleUserGesture, true);
+      window.removeEventListener('keydown', handleUserGesture, true);
       window.removeEventListener('popstate', handlePopState);
-      if (ignorePopTimerRef.current) window.clearTimeout(ignorePopTimerRef.current);
-      if (exitToastTimerRef.current) window.clearTimeout(exitToastTimerRef.current);
+      if (exitNoticeTimerRef.current) window.clearTimeout(exitNoticeTimerRef.current);
+      if (exitFallbackTimerRef.current) window.clearTimeout(exitFallbackTimerRef.current);
     };
   }, []);
 
   useEffect(() => {
-    const capApp = (window as any)?.Capacitor?.Plugins?.App;
-    if (!capApp || typeof capApp.addListener !== 'function') return;
-
     let listenerHandle: any = null;
     let disposed = false;
+    let bound = false;
+    let pollTimer: number | null = null;
+    let attempts = 0;
 
-    Promise.resolve(
-      capApp.addListener('backButton', () => {
-        const handled = navBackStateRef.current.performBackStep();
-        if (handled) {
-          setExitToastVisible(false);
-          return;
-        }
-        const now = Date.now();
-        if (now - lastRootBackAtRef.current < 2000) {
-          if (typeof capApp.exitApp === 'function') {
-            capApp.exitApp();
+    const triggerNativeBack = () => {
+      const handled = navBackStateRef.current.performBackStep();
+      if (!handled) {
+        setShowExitConfirmModal(true);
+      }
+    };
+
+    const tryBindCapacitor = () => {
+      if (disposed || bound) return true;
+      const capApp = getCapacitorAppPlugin();
+      if (!capApp) return false;
+      bound = true;
+      Promise.resolve(capApp.addListener('backButton', triggerNativeBack))
+        .then((handle: any) => {
+          if (disposed && handle && typeof handle.remove === 'function') {
+            handle.remove();
+          } else {
+            listenerHandle = handle;
           }
-        } else {
-          lastRootBackAtRef.current = now;
-          setExitToastVisible(true);
-          if (exitToastTimerRef.current) window.clearTimeout(exitToastTimerRef.current);
-          exitToastTimerRef.current = window.setTimeout(() => {
-            setExitToastVisible(false);
-          }, 2000);
+        })
+        .catch(() => {});
+      return true;
+    };
+
+    const handleCordovaBackButton = (e: Event) => {
+      e.preventDefault();
+      triggerNativeBack();
+    };
+    document.addEventListener('backbutton', handleCordovaBackButton, false);
+
+    if (!tryBindCapacitor()) {
+      pollTimer = window.setInterval(() => {
+        attempts += 1;
+        if (tryBindCapacitor() || attempts >= 20) {
+          if (pollTimer !== null) {
+            window.clearInterval(pollTimer);
+            pollTimer = null;
+          }
         }
-      })
-    )
-      .then((handle: any) => {
-        if (disposed && handle && typeof handle.remove === 'function') {
-          handle.remove();
-        } else {
-          listenerHandle = handle;
-        }
-      })
-      .catch(() => {});
+      }, 150);
+    }
 
     return () => {
       disposed = true;
+      document.removeEventListener('backbutton', handleCordovaBackButton, false);
+      if (pollTimer !== null) {
+        window.clearInterval(pollTimer);
+        pollTimer = null;
+      }
       if (listenerHandle && typeof listenerHandle.remove === 'function') {
         listenerHandle.remove();
       }
@@ -6953,16 +7074,20 @@ function DiceFootballApp() {
   }, []);
 
   useEffect(() => {
-    if (!isChampionModalOpen) return;
+    if (!isChampionModalOpen && !showExitConfirmModal) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
-        navBackStateRef.current.closeChampionModal();
+        if (showExitConfirmModal) {
+          setShowExitConfirmModal(false);
+        } else if (isChampionModalOpen) {
+          navBackStateRef.current.closeChampionModal();
+        }
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isChampionModalOpen]);
+  }, [isChampionModalOpen, showExitConfirmModal]);
 
   const compSortedTeams = useMemo(() => {
     if (!compCurrentTeams || compCurrentTeams.length === 0) return [];
@@ -9598,14 +9723,70 @@ function DiceFootballApp() {
         </AnimatePresence>
       </div>
       <AnimatePresence>
-        {exitToastVisible && (
+        {showExitConfirmModal && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.15 }}
+            role='dialog'
+            aria-modal='true'
+            aria-labelledby='exit-confirm-title'
+            className='fixed inset-0 z-[160] flex items-center justify-center p-4 bg-black/90 backdrop-blur-md'
+            onClick={() => setShowExitConfirmModal(false)}
+          >
+            <motion.div
+              initial={{ scale: 0.94, y: 12, opacity: 0 }}
+              animate={{ scale: 1, y: 0, opacity: 1 }}
+              exit={{ scale: 0.94, y: 12, opacity: 0 }}
+              transition={{ duration: 0.15 }}
+              onClick={(e) => e.stopPropagation()}
+              className='w-full max-w-sm bg-[#0B1328] rounded-[2rem] border border-sky-400/35 shadow-[0_24px_60px_rgba(0,0,0,0.85)] overflow-hidden relative'
+            >
+              <div className='absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-transparent via-sky-400 to-transparent' />
+              <div className='p-6 text-center space-y-4'>
+                <div className='w-14 h-14 mx-auto rounded-2xl bg-sky-500/20 border border-sky-400/40 flex items-center justify-center text-sky-300 shadow-inner'>
+                  <AlertCircle size={28} />
+                </div>
+                <div className='space-y-1.5'>
+                  <h2 id='exit-confirm-title' className='text-lg font-black uppercase italic text-white'>
+                    ¿Salir de Dice Football?
+                  </h2>
+                  <p className='text-xs font-medium text-slate-200 leading-relaxed'>
+                    ¿En verdad quieres salir de la aplicación? Tu progreso y tus partidas guardadas permanecen seguros en tu dispositivo.
+                  </p>
+                </div>
+                <div className='grid grid-cols-2 gap-3 pt-2'>
+                  <button
+                    type='button'
+                    onClick={() => setShowExitConfirmModal(false)}
+                    className='py-3 px-4 rounded-2xl bg-slate-800 hover:bg-slate-700 border border-white/15 text-slate-100 text-[11px] font-black uppercase italic tracking-wider active:scale-95 transition-all'
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type='button'
+                    data-exit-confirm='true'
+                    onClick={confirmExitApp}
+                    className='py-3 px-4 rounded-2xl bg-gradient-to-r from-red-600 to-rose-600 hover:from-red-500 hover:to-rose-500 border border-red-400/50 text-white text-[11px] font-black uppercase italic tracking-wider active:scale-95 transition-all shadow-lg shadow-red-600/25'
+                  >
+                    Sí, salir
+                  </button>
+                </div>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+      <AnimatePresence>
+        {exitReadyNotice && (
           <motion.div
             initial={{ opacity: 0, y: 16 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 16 }}
-            className='fixed bottom-6 left-1/2 -translate-x-1/2 z-[150] px-4 py-2.5 rounded-full bg-slate-900/95 border border-sky-400/35 text-slate-100 text-[11px] font-bold shadow-2xl pointer-events-none whitespace-nowrap'
+            className='fixed bottom-6 left-1/2 -translate-x-1/2 z-[155] px-4 py-2.5 rounded-full bg-slate-900/95 border border-sky-400/35 text-slate-100 text-[11px] font-bold shadow-2xl pointer-events-none whitespace-nowrap'
           >
-            Pulsa atrás otra vez para salir
+            Pulsa atrás de nuevo o cierra la pestaña para salir
           </motion.div>
         )}
       </AnimatePresence>

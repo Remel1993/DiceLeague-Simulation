@@ -4,6 +4,7 @@ import { Trophy, Dices, Zap, Shield as ShieldIcon, ChevronRight, Calendar, Award
 import { motion, AnimatePresence } from 'motion/react';
 import { tacticalOptions, sameDist, getEuropaLeagueMatchKey, getEuropaLeagueObjectiveTarget, UEL_PHASE_ORDER } from '../lib/career';
 import { sanitizeChampionsBracket, sanitizeEuropaLeagueTeams } from '../lib/championsSanitizer';
+import { useBackHandler } from '@/lib/backNavigation';
 
 export const uelPhaseLabel = (phase?: string) => {
   if (!phase) return 'Dieciseisavos';
@@ -59,6 +60,8 @@ export const CareerUELHub: React.FC<CareerUELHubProps> = ({
   const { Shield } = ui || {};
   const [subTab, setSubTab] = useState<'match' | 'tactic' | 'bracket' | 'schedule' | 'teams' | 'objective'>('match');
   const [bracketRoundFilter, setBracketRoundFilter] = useState<'ALL' | string>('ALL');
+
+  useBackHandler(subTab !== 'match', () => setSubTab('match'));
 
   // Sanitizar equipos y evitar duplicados de Champions en UEL
   const safeUelComp = useMemo(() => {
