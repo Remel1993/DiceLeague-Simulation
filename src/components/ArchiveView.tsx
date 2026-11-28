@@ -5,6 +5,7 @@ import { Shield } from '@/components/ui/GameUI';
 import { CompetitionLogo } from '@/components/CompetitionLogo';
 import { ChampionsHistoryModal } from '@/components/ChampionsHistoryModal';
 import { resolveTeamVisuals, sanitizeArchive } from '@/lib/palmaresHelper';
+import { useBackHandler } from '@/lib/backNavigation';
 
 export const ArchiveView = ({ setView, archive = [], selectedArchiveEntry, setSelectedArchiveEntry, comps = {} }: {
   setView: (v: string) => void;
@@ -15,6 +16,8 @@ export const ArchiveView = ({ setView, archive = [], selectedArchiveEntry, setSe
 }) => {
   const [palmaresModal, setPalmaresModal] = useState<null | { title: string; compId: string; div: number }>(null);
   const [archiveLeagueDiv, setArchiveLeagueDiv] = useState<1 | 2>(1);
+
+  useBackHandler(!!palmaresModal, () => setPalmaresModal(null));
 
   // Asegurar que en el historial scroleable solo aparezca la última edición registrada de cada competición
   const latestArchive = useMemo(() => sanitizeArchive(archive), [archive]);

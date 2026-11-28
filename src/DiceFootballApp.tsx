@@ -76,6 +76,14 @@ import { SimulationInjuryAlertModal } from '@/components/SimulationInjuryAlertMo
 import { SeasonCalendarModal } from '@/components/SeasonCalendarModal';
 import TopWinnersTable from '@/components/TopWinnersTable';
 import { CompetitionLogo } from '@/components/CompetitionLogo';
+import {
+  resolveAppBackAction,
+  computeDesiredHistoryDepth,
+  getBackStackCount,
+  subscribeBackStack,
+  invokeTopBackHandler,
+  type AppBackSnapshot
+} from '@/lib/backNavigation';
 
 const appBackgroundBg = '/backgrounds/app-background.jpg';
 const appBackgroundFallback = '/assets/aistudio/5fc65c9b186651b94c4189158fe523ac_e10439fc.jpg';
@@ -1673,8 +1681,10 @@ function DiceFootballApp() {
   }, [career.active, career.fired, career.offers?.length, comps, seasonState?.season]);
 
   const openCareer = () => {
-    if (career.active && careerTeam) setView('career');
-    else setView('careerSelect');
+    if (career.active && careerTeam) {
+      setCareerTab('main');
+      setView('career');
+    } else setView('careerSelect');
   };
 
   const openCareerMarket = () => {
@@ -6715,8 +6725,12 @@ function DiceFootballApp() {
     compCurrentTeams.length > 0
   );
 
-  const championModalHistoryRef = useRef(false);
-  const ignoreNextPopStateRef = useRef(false);
+  const [backStackCount, setBackStackCount] = useState(() => getBackStackCount());
+  const [exitToastVisible, setExitToastVisible] = useState(false);
+
+  useEffect(() => {
+    return subscribeBackStack(setBackStackCount);
+  }, []);
 
   const openChampionModal = (targetDiv?: 1 | 2) => {
     if (!activeComp) return;
@@ -6730,7 +6744,7 @@ function DiceFootballApp() {
     }
   };
 
-  const closeChampionModal = (fromPopState = false) => {
+  const closeChampionModal = () => {
     setChampionModalTab('stats');
     setChampionModalDiv(1);
     if (activeComp) {
@@ -6740,89 +6754,202 @@ function DiceFootballApp() {
         updateActiveComp({ showWinner: false });
       }
     }
-    if (!fromPopState && championModalHistoryRef.current && window.history.state?.diceModal === 'champion') {
-      championModalHistoryRef.current = false;
-      ignoreNextPopStateRef.current = true;
-      window.history.back();
-      setTimeout(() => {
-        ignoreNextPopStateRef.current = false;
-      }, 150);
-    } else {
-      championModalHistoryRef.current = false;
+  };
+
+  const backSnapshot: AppBackSnapshot = {
+    view,
+    compView,
+    careerTab,
+    isChampionModalOpen,
+    showChampionsHistory,
+    showNewsModal,
+    resetConfirmModal,
+    hasEliminatedModal: !!eliminatedModal,
+    isSeasonCalendarOpen,
+    hasSimulationInjuryAlert: !!simulationInjuryAlert && view === 'career',
+    hasCareerReview: !!careerReview,
+    hasSelectedArchiveEntry: !!selectedArchiveEntry,
+    activeStackCount: backStackCount
+  };
+
+  const desiredHistoryDepth = computeDesiredHistoryDepth(backSnapshot);
+
+  const pushedDepthRef = useRef(0);
+  const ignorePopCountRef = useRef(0);
+  const ignorePopTimerRef = useRef<number | null>(null);
+  const lastRootBackAtRef = useRef(0);
+  const exitToastTimerRef = useRef<number | null>(null);
+
+  const performBackStep = () => {
+    const action = resolveAppBackAction(navBackStateRef.current.snapshot);
+    switch (action) {
+      case 'stack':
+        return invokeTopBackHandler();
+      case 'closeChampionsHistory':
+        setShowChampionsHistory(false);
+        return true;
+      case 'closeNewsModal':
+        setShowNewsModal(false);
+        return true;
+      case 'closeResetConfirm':
+        setResetConfirmModal(false);
+        return true;
+      case 'closeEliminatedModal':
+        setEliminatedModal(null);
+        return true;
+      case 'closeSeasonCalendar':
+        setIsSeasonCalendarOpen(false);
+        return true;
+      case 'closeSimulationInjuryAlert':
+        setSimulationInjuryAlert(null);
+        return true;
+      case 'closeCareerReview':
+        closeCareerReview();
+        return true;
+      case 'closeChampionModal':
+        closeChampionModal();
+        return true;
+      case 'clearArchiveEntry':
+        setSelectedArchiveEntry(null);
+        return true;
+      case 'cancelCareerMatch':
+        cancelActiveMatch();
+        return true;
+      case 'careerTabMain':
+        setCareerTab('main');
+        return true;
+      case 'cancelCompMatch':
+        cancelActiveMatch();
+        return true;
+      case 'compViewMain':
+        setCompView('main');
+        return true;
+      case 'goHubFromComp':
+        setView('hub');
+        setActiveCompId(null);
+        return true;
+      case 'goHub':
+        setView('hub');
+        return true;
+      case 'root':
+      default:
+        return false;
     }
   };
 
   const navBackStateRef = useRef({
-    view,
-    compView,
-    isChampionModalOpen,
-    showChampionsHistory,
-    showNewsModal,
+    snapshot: backSnapshot,
+    desiredDepth: desiredHistoryDepth,
+    performBackStep,
     closeChampionModal
   });
   navBackStateRef.current = {
-    view,
-    compView,
-    isChampionModalOpen,
-    showChampionsHistory,
-    showNewsModal,
+    snapshot: backSnapshot,
+    desiredDepth: desiredHistoryDepth,
+    performBackStep,
     closeChampionModal
   };
 
-  useEffect(() => {
-    if (view !== 'hub' || compView !== 'main') {
-      if (window.history.state?.diceModal !== 'champion') {
-        window.history.pushState({ diceNav: `${view}:${compView}` }, '', window.location.href);
+  const syncHistoryToDesiredDepth = (targetDepth: number) => {
+    const currentPushed = pushedDepthRef.current;
+    if (targetDepth > currentPushed) {
+      const diff = targetDepth - currentPushed;
+      for (let i = 1; i <= diff; i++) {
+        window.history.pushState({ diceNavDepth: currentPushed + i }, '', window.location.href);
       }
+      pushedDepthRef.current = targetDepth;
+    } else if (targetDepth < currentPushed) {
+      const delta = targetDepth - currentPushed;
+      pushedDepthRef.current = targetDepth;
+      ignorePopCountRef.current += 1;
+      if (ignorePopTimerRef.current) window.clearTimeout(ignorePopTimerRef.current);
+      ignorePopTimerRef.current = window.setTimeout(() => {
+        ignorePopCountRef.current = 0;
+        ignorePopTimerRef.current = null;
+      }, 300);
+      window.history.go(delta);
     }
-  }, [view, compView]);
+  };
 
   useEffect(() => {
-    if (isChampionModalOpen && !championModalHistoryRef.current) {
-      window.history.pushState({ diceModal: 'champion' }, '', window.location.href);
-      championModalHistoryRef.current = true;
-    } else if (!isChampionModalOpen && championModalHistoryRef.current) {
-      championModalHistoryRef.current = false;
-    }
-  }, [isChampionModalOpen]);
+    syncHistoryToDesiredDepth(desiredHistoryDepth);
+  }, [desiredHistoryDepth]);
 
   useEffect(() => {
-    const handlePopState = () => {
-      if (ignoreNextPopStateRef.current) {
-        ignoreNextPopStateRef.current = false;
-        return;
-      }
-      const st = navBackStateRef.current;
-      if (st.showChampionsHistory) {
-        setShowChampionsHistory(false);
-        if (st.isChampionModalOpen) {
-          window.history.pushState({ diceModal: 'champion' }, '', window.location.href);
-          championModalHistoryRef.current = true;
-        }
-        return;
-      }
-      if (st.showNewsModal) {
-        setShowNewsModal(false);
-        if (st.isChampionModalOpen) {
-          window.history.pushState({ diceModal: 'champion' }, '', window.location.href);
-          championModalHistoryRef.current = true;
-        }
-        return;
-      }
-      if (st.isChampionModalOpen) {
-        championModalHistoryRef.current = false;
-        st.closeChampionModal(true);
-        return;
-      }
-      if (st.compView !== 'main') {
-        setCompView('main');
-      } else if (st.view !== 'hub') {
-        setView('hub');
-        setActiveCompId(null);
+    const handlePointerDown = () => {
+      const target = navBackStateRef.current.desiredDepth;
+      if (target > pushedDepthRef.current) {
+        syncHistoryToDesiredDepth(target);
       }
     };
+
+    const handlePopState = () => {
+      if (ignorePopCountRef.current > 0) {
+        ignorePopCountRef.current -= 1;
+        if (ignorePopCountRef.current === 0 && ignorePopTimerRef.current) {
+          window.clearTimeout(ignorePopTimerRef.current);
+          ignorePopTimerRef.current = null;
+        }
+        return;
+      }
+      pushedDepthRef.current = Math.max(0, pushedDepthRef.current - 1);
+      navBackStateRef.current.performBackStep();
+    };
+
+    window.addEventListener('pointerdown', handlePointerDown, true);
     window.addEventListener('popstate', handlePopState);
-    return () => window.removeEventListener('popstate', handlePopState);
+    return () => {
+      window.removeEventListener('pointerdown', handlePointerDown, true);
+      window.removeEventListener('popstate', handlePopState);
+      if (ignorePopTimerRef.current) window.clearTimeout(ignorePopTimerRef.current);
+      if (exitToastTimerRef.current) window.clearTimeout(exitToastTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    const capApp = (window as any)?.Capacitor?.Plugins?.App;
+    if (!capApp || typeof capApp.addListener !== 'function') return;
+
+    let listenerHandle: any = null;
+    let disposed = false;
+
+    Promise.resolve(
+      capApp.addListener('backButton', () => {
+        const handled = navBackStateRef.current.performBackStep();
+        if (handled) {
+          setExitToastVisible(false);
+          return;
+        }
+        const now = Date.now();
+        if (now - lastRootBackAtRef.current < 2000) {
+          if (typeof capApp.exitApp === 'function') {
+            capApp.exitApp();
+          }
+        } else {
+          lastRootBackAtRef.current = now;
+          setExitToastVisible(true);
+          if (exitToastTimerRef.current) window.clearTimeout(exitToastTimerRef.current);
+          exitToastTimerRef.current = window.setTimeout(() => {
+            setExitToastVisible(false);
+          }, 2000);
+        }
+      })
+    )
+      .then((handle: any) => {
+        if (disposed && handle && typeof handle.remove === 'function') {
+          handle.remove();
+        } else {
+          listenerHandle = handle;
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      disposed = true;
+      if (listenerHandle && typeof listenerHandle.remove === 'function') {
+        listenerHandle.remove();
+      }
+    };
   }, []);
 
   useEffect(() => {
@@ -6830,7 +6957,7 @@ function DiceFootballApp() {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
-        navBackStateRef.current.closeChampionModal(false);
+        navBackStateRef.current.closeChampionModal();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
@@ -7341,7 +7468,7 @@ function DiceFootballApp() {
                 <div className='grid grid-cols-[1fr_auto_1fr] items-center gap-2'>
                   <button
                     type='button'
-                    onClick={() => closeChampionModal(false)}
+                    onClick={() => closeChampionModal()}
                     className='justify-self-start min-h-[44px] px-3 py-2 bg-slate-900/80 hover:bg-slate-800 text-slate-100 rounded-xl border border-white/15 active:scale-95 transition-all flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider shrink-0'
                     title='Cerrar ventana y volver a la competición'
                   >
@@ -7811,7 +7938,7 @@ function DiceFootballApp() {
                     <button onClick={() => setChampionModalTab('promotions')} className='w-full min-h-[44px] bg-gradient-to-r from-emerald-600 to-blue-600 text-white py-3.5 rounded-2xl text-[11px] font-black uppercase italic tracking-widest shadow-xl active:scale-95 transition-all flex items-center justify-center gap-2'>
                       <ArrowUpCircle size={16}/> Ver Ascensos y Descensos
                     </button>
-                    <button onClick={() => closeChampionModal(false)} className='w-full min-h-[44px] bg-slate-800/80 border border-white/10 text-slate-200 py-3 rounded-2xl text-[10px] font-black uppercase italic tracking-widest active:scale-95 transition-all'>Cerrar</button>
+                    <button onClick={() => closeChampionModal()} className='w-full min-h-[44px] bg-slate-800/80 border border-white/10 text-slate-200 py-3 rounded-2xl text-[10px] font-black uppercase italic tracking-widest active:scale-95 transition-all'>Cerrar</button>
                   </div>
                 ) : isLeague && readyForPromotion && championModalTab === 'promotions' ? (
                   <div className='space-y-2'>
@@ -7865,11 +7992,11 @@ function DiceFootballApp() {
                         )}
                       </>
                     )}
-                    <button onClick={() => closeChampionModal(false)} className='w-full min-h-[44px] bg-slate-800/80 border border-white/10 text-slate-200 py-3 rounded-2xl text-[10px] font-black uppercase italic tracking-widest active:scale-95 transition-all'>Cerrar</button>
+                    <button onClick={() => closeChampionModal()} className='w-full min-h-[44px] bg-slate-800/80 border border-white/10 text-slate-200 py-3 rounded-2xl text-[10px] font-black uppercase italic tracking-widest active:scale-95 transition-all'>Cerrar</button>
                   </div>
                 ) : !isLeague ? (
                   <div className='flex gap-2'>
-                    <button onClick={() => closeChampionModal(false)} className='flex-1 min-h-[44px] bg-slate-800/80 border border-white/10 text-slate-200 py-3.5 rounded-2xl text-[10px] font-black uppercase italic tracking-widest active:scale-95 transition-all'>Cerrar</button>
+                    <button onClick={() => closeChampionModal()} className='flex-1 min-h-[44px] bg-slate-800/80 border border-white/10 text-slate-200 py-3.5 rounded-2xl text-[10px] font-black uppercase italic tracking-widest active:scale-95 transition-all'>Cerrar</button>
                     <button onClick={() => {
                        setChampionModalTab('stats');
                        setChampionModalDiv(1);
@@ -7884,7 +8011,7 @@ function DiceFootballApp() {
                     </button>
                   </div>
                 ) : (
-                  <button onClick={() => closeChampionModal(false)} className='w-full min-h-[44px] bg-gradient-to-r from-yellow-500 to-amber-600 text-slate-950 py-3.5 rounded-2xl text-[11px] font-black uppercase italic tracking-widest shadow-xl active:scale-95 transition-all'>Continuar</button>
+                  <button onClick={() => closeChampionModal()} className='w-full min-h-[44px] bg-gradient-to-r from-yellow-500 to-amber-600 text-slate-950 py-3.5 rounded-2xl text-[11px] font-black uppercase italic tracking-widest shadow-xl active:scale-95 transition-all'>Continuar</button>
                 )}
               </div>
             </motion.div>
@@ -9276,7 +9403,7 @@ function DiceFootballApp() {
                   worldPending={careerWorldPending}
                   tab={careerTab}
                   onTabChange={setCareerTab}
-                  onBack={() => setView('hub')}
+                  onBack={() => { setCareerTab('main'); setView('hub'); }}
                   onPlayMatch={startCareerMatch}
                   onSimulateMatch={simulateCareerMatchday}
                   currentMatchKey={currentMatchKey}
@@ -9470,6 +9597,18 @@ function DiceFootballApp() {
           )}
         </AnimatePresence>
       </div>
+      <AnimatePresence>
+        {exitToastVisible && (
+          <motion.div
+            initial={{ opacity: 0, y: 16 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 16 }}
+            className='fixed bottom-6 left-1/2 -translate-x-1/2 z-[150] px-4 py-2.5 rounded-full bg-slate-900/95 border border-sky-400/35 text-slate-100 text-[11px] font-bold shadow-2xl pointer-events-none whitespace-nowrap'
+          >
+            Pulsa atrás otra vez para salir
+          </motion.div>
+        )}
+      </AnimatePresence>
       <OfflineIndicator />
     </div>
   );

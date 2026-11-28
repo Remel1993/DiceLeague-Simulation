@@ -28,6 +28,7 @@ import {
 import { TrainingModal } from './TrainingModal';
 import { TrainingDrillModal } from './TrainingDrillModal';
 import { RumorsTicker } from './RumorsTicker';
+import { useBackHandler } from '@/lib/backNavigation';
 import { SimulationFeedbackBanner } from './SimulationFeedbackBanner';
 import { CareerLegendProfile } from './CareerLegendProfile';
 import { EndSeasonModal } from './EndSeasonModal';
@@ -179,6 +180,8 @@ export const CareerSelectView = ({ candidates, leagueName, onBack, onStart, onSe
   const [manager, setManager] = useState('');
   const [confirming, setConfirming] = useState(false);
   const [showArchiveModal, setShowArchiveModal] = useState(false);
+  useBackHandler(confirming, () => setConfirming(false));
+  useBackHandler(showArchiveModal, () => setShowArchiveModal(false));
   const selected = (candidates || []).find(t => t.id === teamId);
 
   const selectedObjectives = useMemo(() => {
@@ -442,6 +445,17 @@ export const CareerView = ({
   const [submissionModal, setSubmissionModal] = useState(null);
   const [calendarFilter, setCalendarFilter] = useState('TODOS');
   const [toastMessage, setToastMessage] = useState(null);
+
+  useBackHandler(editingName, () => { setNameDraft(career.manager || ''); setEditingName(false); });
+  useBackHandler(showLegendModal, () => setShowLegendModal(false));
+  useBackHandler(showEndSeasonModal, () => setShowEndSeasonModal(false));
+  useBackHandler(showTrainingModal, () => setShowTrainingModal(false));
+  useBackHandler(showDrillModal, () => setShowDrillModal(false));
+  useBackHandler(showArchiveModal, () => setShowArchiveModal(false));
+  useBackHandler(showDeleteCareerModal, () => setShowDeleteCareerModal(false));
+  useBackHandler(!!submissionModal, () => setSubmissionModal(null));
+  useBackHandler(!!pendingSigningOffer, () => setPendingSigningOffer(null));
+  useBackHandler(!!career.pendingAppResolutionModal, () => { if (onDismissAppResolutionModal) onDismissAppResolutionModal(); });
 
   const tier = career.tier || 1;
   const caps = tierCaps(tier);
@@ -4223,6 +4237,8 @@ export const CareerSeasonReviewModal = ({ review, onAcceptOffer, onRenew, onStay
   const { Shield } = ui || {};
   const [pendingOffer, setPendingOffer] = useState(null);
   const [confirmRenew, setConfirmRenew] = useState(false);
+  useBackHandler(!!pendingOffer, () => setPendingOffer(null));
+  useBackHandler(confirmRenew, () => setConfirmRenew(false));
   if (!review) return null;
 
   const marketTitle = review.fired

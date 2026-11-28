@@ -1,10 +1,13 @@
 import React, { useState } from 'react';
 import { Download, Smartphone, WifiOff, Share, PlusSquare, X } from 'lucide-react';
 import { usePWAInstall, useOnlineStatus } from '@/hooks/usePWA';
+import { useBackHandler } from '@/lib/backNavigation';
 
 export const PWAInstallButton: React.FC = () => {
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
   const [showIOSGuide, setShowIOSGuide] = useState(false);
+
+  useBackHandler(showIOSGuide, () => setShowIOSGuide(false));
 
   if (isInstalled) {
     return null;

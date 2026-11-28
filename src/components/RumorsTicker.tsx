@@ -2,6 +2,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Radio, AlertCircle, Briefcase, Newspaper, Pause, Play, ChevronLeft, ChevronRight, List, X, Sparkles } from 'lucide-react';
+import { useBackHandler } from '@/lib/backNavigation';
 
 export interface Rumor {
   id: string;
@@ -19,6 +20,8 @@ export const RumorsTicker: React.FC<RumorsTickerProps> = ({ rumors }) => {
   const [isPaused, setIsPaused] = useState(false);
   const [showAllModal, setShowAllModal] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
+
+  useBackHandler(showAllModal, () => setShowAllModal(false));
 
   // Intervalo suave y amplio de 8.5 segundos por rumor para lectura tranquila
   useEffect(() => {

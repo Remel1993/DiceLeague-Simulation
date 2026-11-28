@@ -18,6 +18,7 @@ import {
   getDefaultComps, getShuffleData 
 } from '@/lib/knockoutEngine';
 import { APP_ID, generateLeagueSchedule } from '@/lib/leagueEngine';
+import { useBackHandler } from '@/lib/backNavigation';
 
 export const ConfigPanel = ({ initialComp, compId, onSave, onCancel, onTotalReset }) => {
   const [draft, setDraft] = useState(() =>
@@ -33,6 +34,10 @@ export const ConfigPanel = ({ initialComp, compId, onSave, onCancel, onTotalRese
     count: number;
     diff: number;
   } | null>(null);
+
+  useBackHandler(!!drawModal, () => setDrawModal(null));
+  useBackHandler(showResetConfirm, () => setShowResetConfirm(false));
+  useBackHandler(!!validationWarningModal, () => setValidationWarningModal(null));
 
   // Estados para competiciones de copa (Champions, Europa League y Copa del Mundo)
   const isWC = compId === 'C2' || draft.id === 'C2' || !!draft.isWorldCup || (draft.name || '').includes('Mundial') || (draft.name || '').includes('Copa del Mundo');
