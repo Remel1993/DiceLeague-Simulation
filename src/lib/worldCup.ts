@@ -20,17 +20,17 @@ export const ALL_WORLD_CUP_TEAMS: NationalTeam[] = [
   // ==========================================
   { name: 'Francia', att: 5, opp: 5, def: 4, color1: '#002395', color2: '#ffffff', isFlag: true, region: 'EU', tier: 1 },
   { name: 'España', att: 5, opp: 5, def: 4, color1: '#aa151b', color2: '#f1bf00', isFlag: true, region: 'EU', tier: 1 },
-  { name: 'Inglaterra', att: 4, opp: 5, def: 4, color1: '#ffffff', color2: '#ce1124', isFlag: true, region: 'EU', tier: 1 },
-  { name: 'Alemania', att: 4, opp: 5, def: 4, color1: '#000000', color2: '#ffce00', isFlag: true, region: 'EU', tier: 1 },
+  { name: 'Inglaterra', att: 5, opp: 5, def: 4, color1: '#ffffff', color2: '#ce1124', isFlag: true, region: 'EU', tier: 1 },
+  { name: 'Alemania', att: 4, opp: 4, def: 4, color1: '#000000', color2: '#ffce00', isFlag: true, region: 'EU', tier: 1 },
   { name: 'Portugal', att: 4, opp: 5, def: 4, color1: '#046a38', color2: '#da291c', isFlag: true, region: 'EU', tier: 1 },
   { name: 'Países Bajos', att: 4, opp: 4, def: 4, color1: '#f36c21', color2: '#ffffff', isFlag: true, region: 'EU', tier: 1 },
-  { name: 'Italia', att: 3, opp: 4, def: 4, color1: '#008c45', color2: '#ffffff', isFlag: true, region: 'EU', tier: 1 },
+  { name: 'Italia', att: 3, opp: 4, def: 3, color1: '#008c45', color2: '#ffffff', isFlag: true, region: 'EU', tier: 1 },
   
   // Nivel 2 y 3 (Variabilidad alta en clasificaciones y playoffs europeos)
   { name: 'Croacia', att: 3, opp: 4, def: 4, color1: '#ff0000', color2: '#ffffff', isFlag: true, region: 'EU', tier: 2 },
-  { name: 'Bélgica', att: 4, opp: 4, def: 3, color1: '#e30613', color2: '#000000', isFlag: true, region: 'EU', tier: 2 },
+  { name: 'Bélgica', att: 4, opp: 4, def: 4, color1: '#e30613', color2: '#000000', isFlag: true, region: 'EU', tier: 2 },
   { name: 'Dinamarca', att: 3, opp: 4, def: 3, color1: '#c60c30', color2: '#ffffff', isFlag: true, region: 'EU', tier: 2 },
-  { name: 'Suiza', att: 3, opp: 3, def: 4, color1: '#d52b1e', color2: '#ffffff', isFlag: true, region: 'EU', tier: 2 },
+  { name: 'Suiza', att: 3, opp: 4, def: 4, color1: '#d52b1e', color2: '#ffffff', isFlag: true, region: 'EU', tier: 2 },
   { name: 'Austria', att: 3, opp: 4, def: 3, color1: '#ed2939', color2: '#ffffff', isFlag: true, region: 'EU', tier: 2 },
   { name: 'Turquía', att: 3, opp: 4, def: 3, color1: '#e30a17', color2: '#ffffff', isFlag: true, region: 'EU', tier: 2 },
   
@@ -50,20 +50,20 @@ export const ALL_WORLD_CUP_TEAMS: NationalTeam[] = [
   // CONMEBOL (SUDAMÉRICA) - 10 selecciones
   // ==========================================
   { name: 'Argentina', att: 5, opp: 5, def: 4, color1: '#75aadb', color2: '#ffffff', isFlag: true, region: 'SA', tier: 1 },
-  { name: 'Brasil', att: 4, opp: 5, def: 4, color1: '#fedf00', color2: '#009b3a', isFlag: true, region: 'SA', tier: 1 },
+  { name: 'Brasil', att: 4, opp: 4, def: 4, color1: '#fedf00', color2: '#009b3a', isFlag: true, region: 'SA', tier: 1 },
   { name: 'Uruguay', att: 4, opp: 4, def: 4, color1: '#0081c8', color2: '#ffffff', isFlag: true, region: 'SA', tier: 1 },
-  { name: 'Colombia', att: 4, opp: 4, def: 3, color1: '#fcd116', color2: '#003893', isFlag: true, region: 'SA', tier: 2 },
+  { name: 'Colombia', att: 4, opp: 5, def: 3, color1: '#fcd116', color2: '#003893', isFlag: true, region: 'SA', tier: 2 },
   { name: 'Ecuador', att: 3, opp: 4, def: 4, color1: '#ffdd00', color2: '#0033a0', isFlag: true, region: 'SA', tier: 2 },
-  { name: 'Chile', att: 2, opp: 3, def: 3, color1: '#0039a6', color2: '#d52b1e', isFlag: true, region: 'SA', tier: 3 },
+  { name: 'Chile', att: 2, opp: 2, def: 3, color1: '#0039a6', color2: '#d52b1e', isFlag: true, region: 'SA', tier: 3 },
   { name: 'Paraguay', att: 2, opp: 3, def: 4, color1: '#d52b1e', color2: '#003893', isFlag: true, region: 'SA', tier: 3 },
-  { name: 'Perú', att: 2, opp: 3, def: 3, color1: '#ffffff', color2: '#d91023', isFlag: true, region: 'SA', tier: 3 },
+  { name: 'Perú', att: 2, opp: 2, def: 3, color1: '#ffffff', color2: '#d91023', isFlag: true, region: 'SA', tier: 3 },
   { name: 'Venezuela', att: 2, opp: 3, def: 3, color1: '#800000', color2: '#ffffff', isFlag: true, region: 'SA', tier: 3 },
   { name: 'Bolivia', att: 1, opp: 2, def: 3, color1: '#007934', color2: '#d52b1e', isFlag: true, region: 'SA', tier: 4 },
 
   // ==========================================
   // CAF (ÁFRICA) - 12 selecciones
   // ==========================================
-  { name: 'Marruecos', att: 3, opp: 4, def: 4, color1: '#c1272d', color2: '#006233', isFlag: true, region: 'AF', tier: 1 },
+  { name: 'Marruecos', att: 4, opp: 5, def: 4, color1: '#c1272d', color2: '#006233', isFlag: true, region: 'AF', tier: 1 },
   { name: 'Senegal', att: 4, opp: 4, def: 4, color1: '#00853f', color2: '#fdef42', isFlag: true, region: 'AF', tier: 2 },
   { name: 'Nigeria', att: 4, opp: 4, def: 3, color1: '#008751', color2: '#ffffff', isFlag: true, region: 'AF', tier: 2 },
   { name: 'Costa de Marfil', att: 4, opp: 3, def: 3, color1: '#f77f00', color2: '#009b3a', isFlag: true, region: 'AF', tier: 2 },
